@@ -25,19 +25,16 @@ their behaviour at the spectrum edges.
 # U = -20 gamma = 1.0
 """
     "data/evals/circulation_L3_N21_ncut21_J1_U-1_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-10_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
-"""
-evals_files = [
-    "data/evals/circulation_L3_N21_ncut21_J1_U-1_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-10_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N21_ncut21_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
+"""
+evals_files = [
+    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
 ]
 
 frac = 1 # classic statistic: fraction of the eigenvalues with the smallest |λ| (1 = whole spectrum)
