@@ -22,7 +22,29 @@ per point in the folder evals_dir. The statistics of any part of the spectrum (e
 to zero) can then be computed afterwards without recomputing the scan, see csr_stats and plot_scan_selected.
 """
 
-################## THE IMPORTANT SETTINGS ##################
+################## WHAT TO DO ##################
+
+compute_scan = False # run the scan defined in SCAN below (finished points are skipped)
+
+# every figure has its own switch, the scans they draw are listed in evals_dirs
+show_scan_full = True     # <|r|> and -<cos θ> of the full spectrum (from the CSV files of evals_dirs), one column per scan
+show_scan_selected = False # the same for the selected part of the spectrum (from the stored eigenvalues), see frac
+
+colors = "mycolor" # colours of the heat maps: "default" (matplotlib RdBu_r) or "mycolor" (blue - light gray - red, as in thesis.tex)
+latex = True # all text of the figures in the LaTeX font of the thesis (needs LaTeX installed)
+
+# scans with stored eigenvalues (save_evals = True), CSV files of the full spectrum have the same name without "_evals"
+evals_dirs = [
+    "data/scan_U_gcircp_circulation_L3_N11_J1_gm0.0_evals",
+]
+
+frac = 1 # show_scan_selected: fraction of the eigenvalues with the smallest |λ| used for the statistics
+min_count = 200 # show_scan_selected: grid points with fewer selected ratios are blank
+kappas = [0,1] # show_scan_selected: translation sectors κ to use, e.g. [0, 1] (None = all stored sectors);
+              # show_scan_full always uses all of them (the CSV only holds the pooled statistics)
+
+
+################## SCAN (compute_scan) ##################
 
 L = 4
 N = 5
@@ -219,7 +241,7 @@ def smallest_abs(p=0.2, exclude_zero=True):
             mask &= np.abs(centers) > ZERO_TOL
         return mask
 
-    select.label = f"{p:.0%} smallest |λ|"
+    select.label = rf"${p * 100:g}\%$ smallest $|\lambda|$" # labels are in math mode, they are drawn by matplotlib or LaTeX
     return select
 
 
@@ -236,7 +258,7 @@ def abs_below(R, exclude_zero=True):
             mask &= np.abs(centers) > ZERO_TOL
         return mask
 
-    select.label = f"|λ| < {R:g}"
+    select.label = rf"$|\lambda| < {R:g}$"
     return select
 
 
@@ -246,7 +268,7 @@ def re_window(lo, hi):
     def select(centers, all_evals):
         return (np.abs(centers.real) >= lo) & (np.abs(centers.real) <= hi)
 
-    select.label = f"{lo:g} ≤ |Re λ| ≤ {hi:g}"
+    select.label = rf"${lo:g} \leq |\mathrm{{Re}}\,\lambda| \leq {hi:g}$"
     return select
 
 
@@ -304,7 +326,7 @@ def run_scan():
         if save_evals and block_evals is not None:
             save_point_evals(evals_dir, U, g, block_evals, params)
 
-        print(f"[{i}/{len(todo)}] U = {U:.4g}, g_circ_p = {g:.4g}: <|r|> = {r_mean:.4f}, "
+        print(f"[{i}/{len(todo)}] U = {U:.4g}, g_circ_p = {g:.4g}: <r> = {r_mean:.4f}, "
               f"-<cos th> = {cos_mean:.4f}  ({n_ratios} ratios, {dt:.1f} s)")
 
 
@@ -341,13 +363,15 @@ def load_grid(path):
     return _to_grid([(float(r["U"]), float(r["g_circ_p"]), float(r["r_mean"]), float(r["cos_mean"])) for r in rows])
 
 
-def load_grid_selected(folder, select=None, min_count=200):
+def load_grid_selected(folder, select=None, min_count=200, kappas=None):
     """Recomputes <|r|> and -<cos θ> of every stored grid point from a selected part of its spectrum
 
     Args:
         folder (str): eigenvalue folder of the scan (evals_dir)
         select (callable, optional): selection, see csr_stats. Defaults to None (all eigenvalues)
         min_count (int, optional): grid points with fewer selected ratios are np.nan. Defaults to 200
+        kappas (list of int, optional): only the blocks of these translation sectors κ are used (the spectrum that
+            select works on is then the pooled spectrum of these blocks). Defaults to None (all sectors)
 
     Returns:
         (np.ndarray, np.ndarray, np.2darray, np.2darray): as load_grid
@@ -356,6 +380,13 @@ def load_grid_selected(folder, select=None, min_count=200):
     points = []
     for path in glob.glob(os.path.join(folder, "U=*_g=*.npz")):
         block_evals, params = load_point_evals(path)
+
+        if kappas is not None:
+            pos = -2 if CONFIGS[params["config"]].has_parity else -1 # sector label: (M or N_i, N_j, ..., κ[, π])
+            block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
+            if not block_evals:
+                raise ValueError(f"{path} has no sector with κ in {list(kappas)}")
+
         r, c, _ = csr_stats(block_evals, select=select, min_count=min_count)
         points.append((params["U"], params["g_circ_p"], r, c))
 
@@ -366,7 +397,8 @@ def load_grid_selected(folder, select=None, min_count=200):
 
 
 def scan_label(path):
-    """Title of a scan (CSV file or eigenvalue folder) built from its stored parameters"""
+    """Title of a scan (CSV file or eigenvalue folder) built from its stored parameters: L, N, J and the fixed
+    rates γ_- (g_circ_m) and γ_bpl (g_bpl, the bond phase locking)"""
 
     if os.path.isdir(path):
         _, row = load_point_evals(glob.glob(os.path.join(path, "U=*_g=*.npz"))[0])
@@ -374,15 +406,16 @@ def scan_label(path):
         with open(path, newline="") as fh:
             row = next(csv.DictReader(fh))
 
-    return f"L = {row['L']}, N = {row['N']}"
+    return (f"$L = {row['L']}$, $N = {row['N']}$, $J = {row['J']}$, "
+            rf"$\gamma_- = {float(row['g_circ_m']):g}$, $\gamma_\mathrm{{bpl}} = {float(row['g_bpl']):g}$")
 
 
 ###################################### PLOTTING ######################################
 
-def plot_grids(grids, titles, suptitle=None, show=True, save_path=None):
+def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="default", latex=False):
     """Heat maps of <|r|> (top row) and -<cos θ> (bottom row) over the (U, g_circ_p) plane, one column per grid
 
-    The color scale is diverging around the Poisson value (white): red towards GinUE (chaos),
+    The color scale is diverging around the Poisson value (white / light gray): red towards GinUE (chaos),
     blue below Poisson (level clustering). The limits are shared by all columns of a row,
     the reference values are marked in the colorbars.
 
@@ -392,53 +425,67 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None):
         suptitle (str, optional): figure title. Defaults to None
         show (bool, optional): Defaults to True
         save_path (str, optional): file to save the figure to. Defaults to None (not saved)
+        colors (str, optional): "default" (matplotlib RdBu_r) or "mycolor" (the colours defined in thesis.tex,
+            see plot.MYCMAP). Defaults to "default"
+        latex (bool, optional): all text in the LaTeX font of the thesis (plot.LATEX_RC, needs LaTeX). Defaults to False
     """
 
     import matplotlib.pyplot as plt
     from matplotlib.colors import TwoSlopeNorm
+    from plot import MYCMAP, LATEX_RC # imported here so that the scan itself does not need the plotting module
 
-    fig, ax = plt.subplots(2, len(grids), figsize=(4.5 * len(grids) + 1, 7), squeeze=False,
-                           sharex=True, sharey=True, layout="constrained")
+    if colors == "default":
+        cmap = "RdBu_r"
+    elif colors == "mycolor":
+        cmap = MYCMAP
+    else:
+        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
 
-    for k, ylabel in enumerate(["<|r|>", "-<cos θ>"]):
+    # the text is drawn when the figure is rendered, so saving and showing stay inside the context
+    with plt.rc_context(LATEX_RC if latex else {}):
 
-        r_gin, r_poi = CSR_REF["GinUE"][k], CSR_REF["Poisson"][k]
-        vals = np.concatenate([grid[2 + k].ravel() for grid in grids])
-        vals = vals[np.isfinite(vals)]
-        norm = TwoSlopeNorm(vcenter=r_poi,
-                            vmin=min(vals.min(initial=r_poi), r_poi - 1e-3),
-                            vmax=max(vals.max(initial=r_gin), r_gin))
+        fig, ax = plt.subplots(2, len(grids), figsize=(4.5 * len(grids) + 1, 7), squeeze=False,
+                               sharex=True, sharey=True, layout="constrained")
 
-        for col, ((U, g, R, C), title) in enumerate(zip(grids, titles)):
-            im = ax[k, col].pcolormesh(U, g, (R, C)[k].T, shading="nearest", cmap="RdBu_r", norm=norm)
-            if k == 0:
-                ax[k, col].set_title(title)
+        for k, ylabel in enumerate([r"$\langle r \rangle$", r"$-\langle\cos\theta\rangle$"]):
 
-        cb = fig.colorbar(im, ax=ax[k, :], label=ylabel)
-        # reference values as lines in the colorbar, labeled on its left side
-        for (name, ref), ls in zip(CSR_REF.items(), ["--", ":"]):
-            cb.ax.axhline(ref[k], color="k", ls=ls, lw=1.2)
-            cb.ax.text(-0.15, ref[k], name, transform=cb.ax.get_yaxis_transform(),
-                       va="center", ha="right", fontsize=7)
+            r_gin, r_poi = CSR_REF["GinUE"][k], CSR_REF["Poisson"][k]
+            vals = np.concatenate([grid[2 + k].ravel() for grid in grids])
+            vals = vals[np.isfinite(vals)]
+            norm = TwoSlopeNorm(vcenter=r_poi,
+                                vmin=min(vals.min(initial=r_poi), r_poi - 1e-3),
+                                vmax=max(vals.max(initial=r_gin), r_gin))
 
-    for a in ax[-1, :]:
-        a.set_xlabel("U")
-    for a in ax[:, 0]:
-        a.set_ylabel("g_circ_p")
+            for col, ((U, g, R, C), title) in enumerate(zip(grids, titles)):
+                im = ax[k, col].pcolormesh(U, g, (R, C)[k].T, shading="nearest", cmap=cmap, norm=norm)
+                if k == 0:
+                    ax[k, col].set_title(title)
 
-    if suptitle is not None:
-        fig.suptitle(suptitle)
+            cb = fig.colorbar(im, ax=ax[k, :], label=ylabel)
+            # reference values as lines in the colorbar, labeled on its left side
+            for (name, ref), ls in zip(CSR_REF.items(), ["--", ":"]):
+                cb.ax.axhline(ref[k], color="k", ls=ls, lw=1.2)
+                cb.ax.text(-0.15, ref[k], name, transform=cb.ax.get_yaxis_transform(),
+                           va="center", ha="right", fontsize=7)
 
-    if save_path is not None:
-        fig.savefig(save_path, dpi=200)
+        for a in ax[-1, :]:
+            a.set_xlabel(r"$U$")
+        for a in ax[:, 0]:
+            a.set_ylabel(r"$\gamma_+$")
 
-    if show:
-        plt.show()
+        if suptitle is not None:
+            fig.suptitle(suptitle)
+
+        if save_path is not None:
+            fig.savefig(save_path, dpi=200)
+
+        if show:
+            plt.show()
 
     return fig
 
 
-def plot_scan(paths, show=True, save_path=None):
+def plot_scan(paths, show=True, save_path=None, colors="default", latex=False):
     """Heat maps of the full-spectrum statistics stored in scan CSV files, see plot_grids
 
     Args:
@@ -446,41 +493,33 @@ def plot_scan(paths, show=True, save_path=None):
     """
 
     return plot_grids([load_grid(p) for p in paths], [scan_label(p) for p in paths],
-                      show=show, save_path=save_path)
+                      show=show, save_path=save_path, colors=colors, latex=latex)
 
 
-def plot_scan_selected(folders, select, min_count=200, show=True, save_path=None):
+def plot_scan_selected(folders, select, min_count=200, show=True, save_path=None, colors="default", latex=False,
+                       kappas=None):
     """Heat maps of the statistics of a selected part of the spectra stored in eigenvalue folders, see plot_grids
 
     Args:
         folders (list of str): eigenvalue folders of the scans (evals_dir)
         select (callable): selection, e.g. smallest_abs(0.2), see csr_stats
         min_count (int, optional): grid points with fewer selected ratios are blank. Defaults to 200
+        kappas (list of int, optional): translation sectors κ to use, see load_grid_selected. Defaults to None (all)
     """
 
-    grids = [load_grid_selected(d, select=select, min_count=min_count) for d in folders]
-    label = getattr(select, "label", "selected eigenvalues")
+    grids = [load_grid_selected(d, select=select, min_count=min_count, kappas=kappas) for d in folders]
 
-    return plot_grids(grids, [scan_label(d) for d in folders], suptitle=f"{label} (min. {min_count} ratios)",
-                      show=show, save_path=save_path)
+    return plot_grids(grids, [scan_label(d) for d in folders],
+                      show=show, save_path=save_path, colors=colors, latex=latex)
 
 
-#run_scan()
-"""
-plot_scan([
-    "data/scan_U_gcircp_circulation_L3_N12_J1_gm0.0.csv",
-    "data/scan_U_gcircp_circulation_L4_N6_J1_gm0.0.csv",
-])"""
+###################################### RUN ######################################
 
-# scans with stored eigenvalues (save_evals = True)
+if compute_scan:
+    run_scan()
 
-evals_dirs = [
-    "data/scan_U_gcircp_circulation_L3_N11_J1_gm0.0_evals",
-]
+if show_scan_full:
+    plot_scan([d[:-len("_evals")] + ".csv" for d in evals_dirs], colors=colors, latex=latex)
 
-frac = 0.2 # fraction of the eigenvalues with the smallest |λ| used for the statistics
-
-# full spectrum of the same scans for comparison
-#plot_scan([d.removesuffix("_evals") + ".csv" for d in evals_dirs])
-
-plot_scan_selected(evals_dirs, smallest_abs(frac))
+if show_scan_selected:
+    plot_scan_selected(evals_dirs, smallest_abs(frac), min_count=min_count, colors=colors, latex=latex, kappas=kappas)
