@@ -4,18 +4,23 @@ from scipy.sparse.csgraph import connected_components
 from qm_statistics import *
 from plot import *
 from outputs import *
+from config import CONFIGS
 
 
 """
 Complex spacing ratio statistics of eigenvalues stored by test.py (data/evals/*.npz), the classic
-statistic and the sliding window version.
+statistic and the sliding window version, and the distribution of the NN spacings unfolded by the
+local density.
 
 With compare_refs = True the same statistics are computed for GinUE (chaotic) and Poisson (regular)
 spectra, so the curves of the data can be compared with the ideal ones, including their noise and
 their behaviour at the spectrum edges.
+
+The settings come in three parts: DATA (which files and which translation sectors κ of them), FIGURES (a switch
+for every figure) and PARAMETERS (of the statistics).
 """
 
-################## THE IMPORTANT SETTINGS ##################
+################## DATA ##################
 
 
 # U = -1  gamma = 3.0
@@ -24,22 +29,64 @@ their behaviour at the spectrum edges.
 # U = -15 gamma = 2.0
 # U = -20 gamma = 1.0
 """
-    "data/evals/circulation_L3_N21_ncut21_J1_U-1_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-10_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N21_ncut21_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-1_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.1, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-10_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
 """
 evals_files = [
-    "data/evals/circulation_L3_N21_ncut21_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
 ]
+
+kappas = [0,1,2] # translation sectors κ of the files to use, e.g. [0, 1] (None = all stored sectors); every sector is a block,
+              # the ratios are computed in each block and pooled, so the other blocks are just left out. The selection is
+              # added to the label of the spectrum (titles, file names of the saved figures)
+
+
+################## FIGURES ##################
+# every figure has its own switch, one figure per data file unless said otherwise; the tables are printed whatever is shown
+
+show_figs = True # False = the figures are saved to figs/fig_dir instead of shown (the sliders can only be shown,
+                 # the ratio slices and the ratio total are saved and shown)
+fig_dir = "evals_analysis"
+colors = "mycolor" # colours of the ratio slider (density map, histograms, curves): "default" or "mycolor" (as in thesis.tex)
+ratio_map = "color" # complex plane of the ratio figures (total, slices, slider): "color" (density map relative to Poisson, smoothed
+                    # by a Gaussian) or "scatter" (just the ratios as points, no smoothing and no colorbar)
+
+# complex spacing ratios
+show_ratio_total = False     # static: the ratios of the whole spectrum (the classic statistic, frac), no window: the complex plane
+                             # and the |z| and arg(z) histograms; the thesis figure (LaTeX fonts, needs LaTeX): always saved
+                             # to figs/fig_dir, also shown with show_figs
+show_ratio_slider = False     # interactive: the ratios of the window at the slider position
+show_ratio_slices = True     # static: the window curves with the ratios of the windows at slice_positions below them,
+                             # the thesis figure (LaTeX fonts, needs LaTeX): always saved to figs/fig_dir, also shown with show_figs
+show_ratio_window = False    # <|r|> and -<cos θ> of the sliding window against the window position
+show_pseudo = False          # pseudodegeneracies: the marked pairs in the spectrum, their map and histograms
+
+slice_positions = [12, 13.5, 17] # window centers of the ratio slices (show_ratio_slices), in the units of slice_by
+
+# unfolded NN spacings (with all four off they are not computed and their table is not printed)
+show_spacing_slider = False  # interactive: P(s) of the window at the slider position
+show_spacings = False        # P(s) of the whole spectrum
+show_unfolding = False       # how far the unfolding can be trusted: density, map of the mean NN distance, kernel width scan
+                             # and Poisson surrogate (the last two only for this figure, ~1 min per file of 64 000 eigenvalues)
+show_unfolding_check = False # GinUE and Poisson references through the unfolding, one figure each (only with compare_refs)
+
+# reference spectra
+compare_refs = False         # GinUE and Poisson spectra through the same statistics, drawn into the figures above and the tables
+show_ref_spectra = False     # one realization of GinUE and of Poisson side by side, one figure (only with compare_refs)
+
+
+################## PARAMETERS ##################
 
 frac = 1 # classic statistic: fraction of the eigenvalues with the smallest |λ| (1 = whole spectrum)
 
-# sliding window
+# sliding window (ratios and spacings)
 width = "auto" # window width, "auto" = smallest width with at least min_count ratios in every window of the bulk
 step = None # step of the window center, None = width/4
 slice_by = "real" # "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ| (same # of ratios in every window)
@@ -47,21 +94,25 @@ min_count = 1500 # windows with fewer ratios are np.nan
 include_start = False # True = the first window starts at the smallest λ (the steady state) and "auto" makes it hold
                       # min_count ratios too -> much wider windows, the spectrum is sparse there
 
-# pseudodegeneracies (the central peak of the ratios)
+
+# pseudodegeneracies (the central peak of the ratios); with mark_z their table is always printed and the ratio slider marks them
 mark_z = 0.1 # ratios with |z| < mark_z are marked (Poisson: a fraction mark_z^2, GinUE ~0), None = no marking
 mark_s = 0.3 # a marked eigenvalue is a "pair" if its NN is closer than mark_s x the local mean spacing, otherwise a "gap"
 k_local = 10 # the local mean spacing is estimated from the distance to the k_local-th neighbour
 map_z = 0.2 # looser threshold for the map of the excess over Poisson, so that its cells have enough counts
-map_bins = (25, 25) # (Re, Im) cells of the map
-show_pseudo = False # figure per data file with the marked pairs, the map and the histograms (the table is always printed
-                    # and the slider always marks them, both with mark_z only)
+map_bins = (25, 25) # (Re, Im) cells of the map (also of the map of the mean NN distance in the unfolding figure)
 
-show_figs = True # False = figures are saved to figs/fig_dir instead of shown
-fig_dir = "evals_analysis"
-show_slider = True # interactive figure per data file with a slider over the window position (only with show_figs)
+# NN spacing distribution with unfolding (see normalized_nn_spacings)
+n_smooth = 3 # width of the kernel of the smooth density in units of the local mean level distance
+edge = 2 # eigenvalues closer than edge kernel widths to the edge of the spectrum are left out
+real_strip = 2 # half-width of the strip left out around the real axis of a conjugation symmetric block, in local mean level distances
+scan_smooth = (2, 3, 4, 5) # kernel widths of the scan in the unfolding figure (the result should not depend on it), None = no scan
+deform_c = 1 # check of the unfolding (with compare_refs): reference spectra deformed by w = exp(deform_c z),
+             # the density then changes by a factor e^(4 deform_c) across the spectrum as in the data
+surrogate_jitter = 2 # check of the unfolding on the density of the data itself: uncorrelated points drawn from the density
+                     # of the data smoothed over surrogate_jitter mean level distances have to give Poisson, None = no check
 
 # reference spectra
-compare_refs = False # GinUE and Poisson spectra through the same statistics
 ref_size = 2000 # size of one GinUE matrix = # of Poisson points of one realization
 n_realizations = 30 # ref_size * n_realizations should be comparable to the # of eigenvalues of one data file
 seed = 1
@@ -69,7 +120,7 @@ ref_dir = "data/evals_ref"
 
 ############################################################
 
-if not show_figs:
+if not show_figs or show_ratio_slices or show_ratio_total:
     os.makedirs(os.path.join("figs", fig_dir), exist_ok=True)
 
 
@@ -81,6 +132,26 @@ for path in evals_files:
 
     block_evals, _ = load_block_evals(path)
     label = os.path.splitext(os.path.basename(path))[0]
+
+    if kappas is not None:
+
+        # the sector label is (N_i, N_j, κ) or (M, κ), with parity (κ, π); the config of the file is the start of its name
+        # (test.py), the files store no parameters
+        config_name = next((c for c in CONFIGS if label.startswith(c + "_L")), None)
+        if config_name is None:
+            raise ValueError(f"{label}: the name does not start with a known config {list(CONFIGS)}_L..., "
+                             f"cannot tell where κ is in the sector label")
+        pos = -2 if CONFIGS[config_name].has_parity else -1
+
+        stored = sorted({k[pos] for k in block_evals})
+        if any(kappa not in stored for kappa in kappas):
+            print(f"Warning: {label}: no sector with κ = {[kappa for kappa in kappas if kappa not in stored]}, stored κ: {stored}")
+
+        block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
+        if not block_evals:
+            raise ValueError(f"{label}: no sector with κ in {list(kappas)}, stored κ: {stored}")
+
+        label += "_kappa" + "_".join(str(kappa) for kappa in sorted(kappas))
 
     print(f"{label}: {len(block_evals)} blocks {list(block_evals)}, sizes {[len(ev) for ev in block_evals.values()]}")
     spectra.append((label, block_evals, False))
@@ -115,6 +186,7 @@ if compare_refs:
 
 summary = [] # (label, # of ratios, <|r|>, its error, -<cos θ>, its error)
 windows = {} # label -> window dict
+ratios = {} # label -> pooled complex ratios (the classic statistic)
 
 for label, block_evals, is_ref in spectra:
 
@@ -122,6 +194,7 @@ for label, block_evals, is_ref in spectra:
 
     # classic statistic, ratios computed per block and pooled
     z = csr_from_evals(block_evals, complex_spacing_ratios, frac=frac)
+    ratios[label] = z
     n = len(z)
     summary.append((label, n, np.abs(z).mean(), np.abs(z).std() / np.sqrt(n),
                     -np.cos(np.angle(z)).mean(), np.cos(np.angle(z)).std() / np.sqrt(n)))
@@ -294,8 +367,7 @@ if mark_z is not None:
         plt.tight_layout()
 
         if show_figs:
-            #plt.show()
-            print("show degen plot")
+            plt.show()
         else:
             fig.savefig(os.path.join("figs", fig_dir, f"{label}_pseudodegeneracies.png"))
             plt.close("all")
@@ -303,7 +375,7 @@ if mark_z is not None:
 
 ###################################### COMPARISON ######################################
 
-if compare_refs:
+if compare_refs and show_ref_spectra:
 
     # reference spectra side by side, one realization each (all realizations together would fill the disk evenly
     # and hide the difference: GinUE eigenvalues repel each other, Poisson points cluster and leave gaps)
@@ -327,25 +399,268 @@ if compare_refs:
         fig.savefig(os.path.join("figs", fig_dir, "refs_spectrum.png"))
         plt.close("all")
 
+if show_ratio_total:
+
     for label, _, is_ref in spectra:
 
         if is_ref:
             continue
 
-        # spectra of different scales -> window center relative to the largest eigenvalue size (a rank already is)
-        fig = plot_csr_window(windows[label], show=show_figs, normalize=slice_by != "rank", title=label,
+        # the thesis figure, saved and (with show_figs) shown, as the ratio slices
+        plot_csr_total(ratios[label], others=[(ratios[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")]
+                       if compare_refs else None, colors=colors, map=ratio_map, latex=True, show=show_figs,
+                       path=os.path.join("figs", fig_dir, f"{label}_ratio_total.png"))
+
+if show_ratio_window:
+
+    for label, _, is_ref in spectra:
+
+        if is_ref:
+            continue
+
+        # with the references: spectra of different scales -> window center relative to the largest eigenvalue size
+        # (a rank already is)
+        fig = plot_csr_window(windows[label], show=show_figs, normalize=compare_refs and slice_by != "rank", title=label,
                               others=ref_windows)
 
         if not show_figs:
-            fig.savefig(os.path.join("figs", fig_dir, f"{label}_window_vs_refs.png"))
+            fig.savefig(os.path.join("figs", fig_dir, f"{label}_window_vs_refs.png" if compare_refs else f"{label}_window.png"))
+            plt.close("all")
+
+
+if show_ratio_slices:
+
+    for label, _, is_ref in spectra:
+
+        if is_ref:
+            continue
+
+        # the thesis figure: the same (LaTeX) figure is saved and, with show_figs, shown, so that the sliders can stay on
+        plot_csr_window_slices(windows[label], slice_positions, others=ref_windows, colors=colors, map=ratio_map,
+                               latex=True, show=show_figs, path=os.path.join("figs", fig_dir, f"{label}_ratio_slices.png"))
+
+
+###################################### NN SPACINGS ######################################
+
+# distribution of the NN distances in units of the local mean level distance (unfolding by the smooth density,
+# see normalized_nn_spacings), an independent check of the ratios, which need no unfolding
+if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slider:
+
+    # the scan over the kernel width is only shown in the unfolding figure
+    widths = sorted(set(scan_smooth or ()) | {n_smooth}) if show_unfolding else [n_smooth]
+
+    # reference distributions with unit mean spacing: cumulative distribution on a grid (for the KS distance) and <s^2>
+    grid = np.concatenate([[0], np.geomspace(1e-4, 6, 3000)])
+    dx = np.diff(grid)
+    theory = {}
+    for name, f in [("GinUE", p_ginUE), ("Poisson", poisson2d)]:
+        p = f(grid)
+        theory[name] = (np.concatenate([[0], np.cumsum((p[1:] + p[:-1]) * dx / 2)]),
+                        np.sum((grid[1:]**2 * p[1:] + grid[:-1]**2 * p[:-1]) * dx) / 2)
+
+    # mean of d sqrt(ρ) before the normalization: 1/2 for Poisson, sbar / sqrt(π) for GinUE (density 1/π, mean spacing sbar)
+    p = grid * p_ginUE(grid, unit_mean=False)
+    raw_ref = {"GinUE": np.sum((p[1:] + p[:-1]) * dx) / 2 / np.sqrt(np.pi), "Poisson": 0.5}
+
+    sp_spectra = list(spectra)
+    if compare_refs and (show_unfolding or show_unfolding_check):
+        # the references once more with a density that varies as strongly as in the data: the map is conformal,
+        # so the neighbourhood of every eigenvalue is only scaled and rotated and the spacing distribution has to stay
+        sp_spectra += [(f"{name} deformed", {b: np.exp(deform_c * ev) for b, ev in ref.items()}, True)
+                       for name, ref in [("GinUE", gin_evals), ("Poisson", poi_evals)]]
+
+    spacings = {} # label -> kernel width -> spacings (unit mean over the kept ones), eigenvalues, density, flag, mean of d sqrt(ρ)
+    n_file = {}   # label -> # of all eigenvalues
+    rng = np.random.default_rng(seed + 2)
+
+    # the surrogate of a data file is added to the end of the list once the density of the data is known
+    while sp_spectra:
+
+        label, block_evals, is_ref = sp_spectra.pop(0)
+
+        # a block that is the complex conjugate of another one repeats its spacings, only one of the two is used
+        # (the lower half of a block symmetric in itself is left out by normalized_nn_spacings)
+        blocks = []
+        for block, ev in block_evals.items():
+            mirror = cKDTree(np.column_stack([ev.real, -ev.imag]))
+            if is_ref or not any(len(block_evals[b]) == len(ev) and
+                                 mirror.query(np.column_stack([block_evals[b].real, block_evals[b].imag]))[0].max()
+                                 < 1e-6 * np.abs(ev).max() for b in blocks):
+                blocks.append(block)
+
+        n_file[label] = sum(len(ev) for ev in block_evals.values())
+        spacings[label] = {}
+
+        for a in widths:
+            # spacings within every block, pooled before the normalization to unit mean
+            s, lam, rho, flag = [np.concatenate(x) for x in
+                                 zip(*[normalized_nn_spacings(block_evals[b], n_smooth=a, edge=edge, real_strip=real_strip,
+                                                              normalize=False, full_output=True) for b in blocks])]
+            raw = s[flag == 0].mean()
+            spacings[label][a] = {"s": s / raw, "lam": lam, "rho": rho, "flag": flag, "raw": raw}
+
+        if show_unfolding and surrogate_jitter is not None and not is_ref:
+            # uncorrelated points with the density of the data: eigenvalues drawn at random, each moved by a gaussian
+            # step of surrogate_jitter local mean level distances. Whatever the unfolding does wrong on the density
+            # of the data (edges, gradients, stripes), it does to them too, and they have to come out as Poisson
+            r = spacings[label][n_smooth]
+            j = rng.integers(len(r["lam"]), size=len(r["lam"]))
+            jitter = surrogate_jitter / np.sqrt(r["rho"][j]) * (rng.normal(size=len(j)) + 1j * rng.normal(size=len(j)))
+            sp_spectra.append((label + " surrogate", {"surrogate": r["lam"][j] + jitter}, True))
+
+    print(f"\n#### NN spacings unfolded by the local density: kernel width {n_smooth:g}, edge margin {edge:g} kernel widths, "
+          f"real axis strip {real_strip:g} (in mean level distances) ####")
+    print("conj = complex conjugate copies (blocks, lower half-plane) and the strip at the real axis, edge = left out "
+          "at the spectrum edge,\n<d sqrt(rho)> = mean NN distance in local mean level distances, KS = largest distance "
+          "of the cumulative distribution from the reference,\nKS noise = 95 % quantile of KS for independent spacings "
+          "from the reference itself (neighbours share spacings, so it is a bit larger),\nsurrogate = uncorrelated "
+          "points with the smooth density of the data, a faithful unfolding gives Poisson for them")
+
+    w = max(len(label) for label in spacings) + 2
+    print(f"\n{'spectrum':<{w}} {'eigvals':>8} {'conj':>7} {'edge':>7} {'used':>7}  {'<d sqrt(rho)>':>14} {'<s^2>':>7} "
+          f"{'KS GinUE':>9} {'KS Poisson':>11} {'KS noise':>9}")
+
+    for label, res in spacings.items():
+        r = res[n_smooth]
+        s = r["s"][r["flag"] == 0]
+        ks = [stats.kstest(s, lambda x, cdf=cdf: np.interp(x, grid, cdf)).statistic for cdf, _ in theory.values()]
+        print(f"{label:<{w}} {n_file[label]:>8} {n_file[label] - (r['flag'] != 2).sum():>7} {(r['flag'] == 1).sum():>7} "
+              f"{len(s):>7}  {r['raw']:>14.4f} {np.mean(s**2):>7.4f} {ks[0]:>9.4f} {ks[1]:>11.4f} {1.36 / np.sqrt(len(s)):>9.4f}")
+
+    for name, (_, s2) in theory.items():
+        print(f"{name + ' (theory)':<{w}} {'':>8} {'':>7} {'':>7} {'':>7}  {raw_ref[name]:>14.4f} {s2:>7.4f}")
+
+    if len(widths) > 1:
+        print(f"\n<s^2> against the kernel width (# of spacings used)\n{'spectrum':<{w}} " + " ".join(f"{a:>15g}" for a in widths))
+        for label, res in spacings.items():
+            print(f"{label:<{w}} " + " ".join(f"{np.mean(res[a]['s'][res[a]['flag'] == 0]**2):>7.4f} ({(res[a]['flag'] == 0).sum():>5})"
+                                              for a in widths))
+        for name, (_, s2) in theory.items():
+            print(f"{name + ' (theory)':<{w}} " + " ".join(f"{s2:>7.4f} {'':>7}" for a in widths))
+
+    kept = {label: res[n_smooth]["s"][res[n_smooth]["flag"] == 0] for label, res in spacings.items()}
+    sp_note = f"density smoothed over {n_smooth:g} mean level distances"
+
+    # sliding window over the eigenvalue size as for the ratios (for the slider), with the spacings d sqrt(ρ) before
+    # the normalization: every window normalizes its own and its mean tells Poisson (0.5) from GinUE (0.64) too.
+    # Fewer spacings than ratios are left (conjugate copies, edge), so the windows of min_count spacings are wider
+    sp_windows = {}
+    if show_spacing_slider and show_figs:
+        for label, _, is_ref in spectra:
+            r = spacings[label][n_smooth]
+            keep = r["flag"] == 0
+            sp_windows[label] = window_csr(r["s"][keep] * r["raw"], r["lam"][keep], "auto" if is_ref else width,
+                                           step=None if is_ref else step, slice_by=slice_by,
+                                           min_count=min(min_count, keep.sum() // 4), include_start=include_start)
+
+    if compare_refs and show_unfolding_check:
+
+        # check of the unfolding: the references have to give their own distribution, the deformed ones too
+        for name, f in [("GinUE", p_ginUE), ("Poisson", poisson2d)]:
+
+            fig = plot_NN_spacings(kept[name], funcs=[(f, f"{name} (theory)")], show=show_figs, label="unit disk",
+                                   others=[(kept[f"{name} deformed"], f"deformed by w = exp({deform_c:g} z)")],
+                                   title=f"check of the unfolding: simulated {name} spectra ({sp_note})")
+
+            if not show_figs:
+                fig.savefig(os.path.join("figs", fig_dir, f"refs_spacings_{name}.png"))
+                plt.close("all")
+
+    for label, _, is_ref in spectra:
+
+        if is_ref:
+            continue
+
+        if show_spacings:
+
+            fig = plot_NN_spacings(kept[label], show=show_figs, title=f"{label}\n{sp_note}",
+                                   others=[(kept[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")] if compare_refs else None)
+
+            if not show_figs:
+                fig.savefig(os.path.join("figs", fig_dir, f"{label}_spacings.png"))
+                plt.close("all")
+
+        if not show_unfolding:
+            continue
+
+        # how far the unfolding can be trusted
+        r = spacings[label][n_smooth]
+        keep = r["flag"] == 0
+        lam = r["lam"]
+        fig, ax = plt.subplots(1, 3, figsize=(17, 5))
+
+        # smooth density at every eigenvalue, those left out at the edge in gray (the conjugate copies are not drawn)
+        a = ax[0]
+        a.plot(lam[r["flag"] == 1].real, lam[r["flag"] == 1].imag, ".", ms=1, color="lightgray")
+        sc = a.scatter(lam[keep].real, lam[keep].imag, c=np.log10(r["rho"][keep]), s=1, cmap="viridis", linewidths=0)
+        fig.colorbar(sc, ax=a).set_label("log10 of the smooth density ρ", fontsize=8)
+        a.set_xlabel("Re(λ)")
+        a.set_ylabel("Im(λ)")
+        a.set_title(f"eigenvalues used: {keep.sum()} of {n_file[label]}\ngray = left out at the edge: {(r['flag'] == 1).sum()}",
+                    fontsize=9)
+
+        # mean NN distance in units of the local mean level distance per cell of the spectrum: a faithful unfolding of
+        # a spectrum with the same statistics everywhere gives one value, 0.50 for Poisson and 0.64 for GinUE
+        a = ax[1]
+        raw = r["s"][keep] * r["raw"]
+        n_cell, re_edges, im_edges = np.histogram2d(lam[keep].real, lam[keep].imag, bins=map_bins)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mean = np.histogram2d(lam[keep].real, lam[keep].imag, bins=(re_edges, im_edges), weights=raw)[0] / n_cell
+        mean[n_cell < 30] = np.nan # too few spacings for a mean
+        mid = (raw_ref["GinUE"] + raw_ref["Poisson"]) / 2
+        a.set_facecolor("lightgray")
+        mesh = a.pcolormesh(re_edges, im_edges, mean.T, cmap="coolwarm", vmin=mid - 0.17, vmax=mid + 0.17)
+        cbar = fig.colorbar(mesh, ax=a, ticks=[raw_ref["Poisson"], mid, raw_ref["GinUE"]], extend="both")
+        cbar.ax.set_yticklabels([f"{raw_ref['Poisson']:.2f} Poisson", f"{mid:.2f}", f"{raw_ref['GinUE']:.2f} GinUE"], fontsize=7)
+        cbar.set_label("mean of d sqrt(ρ) in the cell", fontsize=8)
+        a.set_xlabel("Re(λ)")
+        a.set_ylabel("Im(λ)")
+        a.set_title(f"mean NN distance in local mean level distances, all: {r['raw']:.3f}\n"
+                    "one color = same statistics everywhere, gray = fewer than 30 spacings", fontsize=9)
+
+        # the result against the kernel width, the references through the same unfolding
+        a = ax[2]
+        scan = [(label, "data", "C0", "o-")]
+        if surrogate_jitter is not None:
+            scan += [(label + " surrogate", "Poisson with the density of the data", "C3", "^:")]
+        if compare_refs:
+            scan += [("GinUE", "GinUE (simulated)", "C1", "o-"), ("GinUE deformed", "GinUE deformed", "C1", "s--"),
+                     ("Poisson", "Poisson (simulated)", "C2", "o-"), ("Poisson deformed", "Poisson deformed", "C2", "s--")]
+        for key, name, c, fmt in scan:
+            a.plot(widths, [np.mean(spacings[key][x]["s"][spacings[key][x]["flag"] == 0]**2) for x in widths], fmt,
+                   color=c, ms=4, lw=1.2, label=name)
+        for (name, (_, s2)), ls in zip(theory.items(), ["--", ":"]):
+            a.axhline(s2, color="k", ls=ls, lw=1, label=f"{name} (theory)")
+        a.axvline(n_smooth, color="gray", lw=0.8)
+        a.set_xlabel("kernel width of the smooth density [mean level distances]")
+        a.set_ylabel("<s²>")
+        a.set_title("dependence on the smoothing (vertical line = the width used)", fontsize=9)
+        a.legend(fontsize=7)
+
+        fig.suptitle(f"{label}\nunfolding of the NN spacings: {sp_note}", fontsize=9)
+        plt.tight_layout()
+
+        if show_figs:
+            plt.show()
+        else:
+            fig.savefig(os.path.join("figs", fig_dir, f"{label}_spacings_unfolding.png"))
             plt.close("all")
 
 
 ###################################### INTERACTIVE ######################################
 
-if show_slider and show_figs:
+if show_figs:
 
     for label, _, is_ref in spectra:
 
-        if not is_ref:
-            plot_csr_window_slider(windows[label], others=ref_windows, title=label)
+        if is_ref:
+            continue
+
+        if show_ratio_slider:
+            plot_csr_window_slider(windows[label], others=ref_windows, title=label, colors=colors, map=ratio_map)
+
+        if show_spacing_slider:
+            # the same for the unfolded NN spacings, the window dict makes plot_NN_spacings interactive
+            plot_NN_spacings(sp_windows[label], bins=30, title=f"{label}\n{sp_note}",
+                             others=[(sp_windows[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")]
+                             if compare_refs else None)
