@@ -65,7 +65,7 @@ show_ratio_total = False     # static: the ratios of the whole spectrum (the cla
 show_ratio_slider = False     # interactive: the ratios of the window at the slider position
 show_ratio_slices = True     # static: the window curves with the ratios of the windows at slice_positions below them,
                              # the thesis figure (LaTeX fonts, needs LaTeX): always saved to figs/fig_dir, also shown with show_figs
-show_ratio_window = False    # <|r|> and -<cos θ> of the sliding window against the window position
+show_ratio_window = False    # <r> and -<cos θ> of the sliding window against the window position
 show_pseudo = False          # pseudodegeneracies: the marked pairs in the spectrum, their map and histograms
 
 slice_positions = [12, 13.5, 17] # window centers of the ratio slices (show_ratio_slices), in the units of slice_by
@@ -184,7 +184,7 @@ if compare_refs:
 
 ###################################### STATISTICS ######################################
 
-summary = [] # (label, # of ratios, <|r|>, its error, -<cos θ>, its error)
+summary = [] # (label, # of ratios, <r>, its error, -<cos θ>, its error)
 windows = {} # label -> window dict
 ratios = {} # label -> pooled complex ratios (the classic statistic)
 
@@ -209,7 +209,7 @@ for label, block_evals, is_ref in spectra:
 
 # printed before the figures, plt.show() blocks until they are closed
 w = max(len(row[0]) for row in summary) + 10
-print(f"\n{'spectrum':<{w}} {'# ratios':>8}   {'<|r|>':<17} {'-<cos th>':<17}")
+print(f"\n{'spectrum':<{w}} {'# ratios':>8}   {'<r>':<17} {'-<cos th>':<17}")
 for label, n, r, dr, c, dc in summary:
     print(f"{label:<{w}} {n:>8}   {r:.4f} +- {dr:.4f}  {c:.4f} +- {dc:.4f}")
 for name, (r, c) in CSR_REF.items():

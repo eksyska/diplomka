@@ -149,7 +149,7 @@ def plot_complex_ratios_slices(z, slices, show=True, bins=40, map="scatter", sho
         a[0].set_ylabel(label)
 
         if len(z_i):
-            a[0].set_title(f"n = {len(z_i)}, <|r|> = {np.abs(z_i).mean():.3f}, "
+            a[0].set_title(f"n = {len(z_i)}, <r> = {np.abs(z_i).mean():.3f}, "
                            f"-<cos θ> = {-np.cos(np.angle(z_i)).mean():.3f}", fontsize=9)
 
         if show_total and z_i is not z:
@@ -179,7 +179,7 @@ def plot_complex_ratios_slices(z, slices, show=True, bins=40, map="scatter", sho
 
 
 def plot_csr_window(window, show=True, others=None, normalize=False, title=None):
-    """Plots <|r|> and -<cos θ> of the sliding window statistics against the window center,
+    """Plots <r> and -<cos θ> of the sliding window statistics against the window center,
     with horizontal reference lines for GinUE (chaos) and Poisson (regular)
 
     Args:
@@ -370,7 +370,7 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     ax_r, ax_c = ax_top[:2]
     ax_z, ax_abs, ax_arg, ax_sp = [fig.add_subplot(gs[1, 3 * i:3 * (i + 1)]) for i in range(4)]
 
-    for a, key, ylabel, ref_idx in [(ax_r, "mean_abs", "<|r|>", 0), (ax_c, "mean_cos", "-<cos θ>", 1)]:
+    for a, key, ylabel, ref_idx in [(ax_r, "mean_abs", "<r>", 0), (ax_c, "mean_cos", "-<cos θ>", 1)]:
 
         for i, ((w, label), s) in enumerate(zip(curves, scale)):
             a.plot(w["center"] * s, w[key], ".-", ms=2, lw=0.8, color=series[i], label=label)
@@ -659,7 +659,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
     letters = [chr(ord("a") + k) for k in range(n_row)]
 
     print(f"\nratio slices: window width {window['width']:.4g}")
-    print(f"{'':<4} {'position':>10} {'window ' + window['slice_by']:>24} {'n':>7} {'<|r|>':>8} {'-<cos th>':>10}")
+    print(f"{'':<4} {'position':>10} {'window ' + window['slice_by']:>24} {'n':>7} {'<r>':>8} {'-<cos th>':>10}")
 
     with plt.rc_context(LATEX_RC if latex else {}):
 
@@ -672,7 +672,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
 
         # window curves, the line of every slice in both
         ax_top = [fig.add_subplot(top[0, c]) for c in range(2)]
-        panels = [(ax_top[0], "mean_abs", r"$\langle|r|\rangle$", 0), (ax_top[1], "mean_cos", r"$-\langle\cos\theta\rangle$", 1)]
+        panels = [(ax_top[0], "mean_abs", r"$\langle r \rangle$", 0), (ax_top[1], "mean_cos", r"$-\langle\cos\theta\rangle$", 1)]
 
         for a, key, ylabel, ref_idx in panels:
 
