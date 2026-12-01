@@ -1,6 +1,8 @@
 import os
+import re
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from scipy.ndimage import gaussian_filter1d
 from qm_statistics import *
 from plot import *
 from outputs import *
@@ -32,6 +34,7 @@ for every figure) and PARAMETERS (of the statistics).
     "data/evals/circulation_L3_N22_ncut22_J1_U-1_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.0, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.1, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.5, 2.0, 0.3).npz",
     "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N22_ncut22_J1_U-10_f0.7_det1_gamma(0.0, 0.0, 0.0, 0.5, 0.0, 0.3).npz",
     "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
@@ -41,6 +44,7 @@ for every figure) and PARAMETERS (of the statistics).
 """
 evals_files = [
     "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
 ]
 
 kappas = [0,1,2] # translation sectors κ of the files to use, e.g. [0, 1] (None = all stored sectors); every sector is a block,
@@ -54,9 +58,14 @@ kappas = [0,1,2] # translation sectors κ of the files to use, e.g. [0, 1] (None
 show_figs = True # False = the figures are saved to figs/fig_dir instead of shown (the sliders can only be shown,
                  # the ratio slices and the ratio total are saved and shown)
 fig_dir = "evals_analysis"
+fig_format = "pdf" # format of the saved figures: "pdf" (vector, for the thesis) or "png"; the files of a data file are named
+                   # after its parameters, e.g. U-10gp1.0gm0.0_ratio_total.pdf (U, gamma_circ_p, gamma_circ_m)
 colors = "mycolor" # colours of the ratio slider (density map, histograms, curves): "default" or "mycolor" (as in thesis.tex)
 ratio_map = "color" # complex plane of the ratio figures (total, slices, slider): "color" (density map relative to Poisson, smoothed
                     # by a Gaussian) or "scatter" (just the ratios as points, no smoothing and no colorbar)
+ratio_ideal = True # ratio total and slices: black lines of the ideal (large N) GinUE (dashed) and Poisson (dotted) distributions
+                   # of |z| and arg(z) over the histograms (with a legend only in the total); the GinUE one is computed
+                   # once (ideal_* below) and stored in ref_dir
 
 # complex spacing ratios
 show_ratio_total = False     # static: the ratios of the whole spectrum (the classic statistic, frac), no window: the complex plane
@@ -118,6 +127,12 @@ n_realizations = 30 # ref_size * n_realizations should be comparable to the # of
 seed = 1
 ref_dir = "data/evals_ref"
 
+# ideal GinUE ratios (ratio_ideal): the ratios of the eigenvalues with |λ| < ideal_bulk of ideal_matrices random matrices of
+# the size ideal_size, so that the edge of the spectrum, where the neighbours are missing on one side, is left out
+ideal_size = 500
+ideal_matrices = 800 # ~ 6 minutes (once) for 500 x 500, 200 000 ratios
+ideal_bulk = 0.7
+
 ############################################################
 
 if not show_figs or show_ratio_slices or show_ratio_total:
@@ -127,11 +142,13 @@ if not show_figs or show_ratio_slices or show_ratio_total:
 ###################################### SPECTRA ######################################
 
 spectra = [] # (label, block_evals, is_reference)
+stems = {} # label -> the start of the names of the saved figures of the spectrum
 
 for path in evals_files:
 
     block_evals, _ = load_block_evals(path)
     label = os.path.splitext(os.path.basename(path))[0]
+    stem = label
 
     if kappas is not None:
 
@@ -153,8 +170,24 @@ for path in evals_files:
 
         label += "_kappa" + "_".join(str(kappa) for kappa in sorted(kappas))
 
+    # the names of the saved figures are short, from the parameters in the name of the data file (test.py):
+    # ..._U-10_..._gamma(g_loss, g_pump, g_deph, g_circ_p, g_circ_m, g_bpl) -> U-10gp1.0gm0.0
+    match = re.search(r"_U(-?[\d.]+)_.*gamma\(([^)]*)\)", stem)
+    gammas = match.group(2).split(",") if match else []
+    if len(gammas) >= 5:
+        stem = f"U{match.group(1)}gp{gammas[3].strip()}gm{gammas[4].strip()}"
+    else:
+        print(f"Warning: cannot read U and gamma from the name of {stem}, the figures are named after it")
+    if kappas is not None and sorted(set(kappas) & set(stored)) != stored: # a part of the sectors only
+        stem += "_kappa" + "_".join(str(kappa) for kappa in sorted(kappas))
+    stems[label] = stem
+
     print(f"{label}: {len(block_evals)} blocks {list(block_evals)}, sizes {[len(ev) for ev in block_evals.values()]}")
     spectra.append((label, block_evals, False))
+
+if len(set(stems.values())) < len(stems):
+    print("Warning: some data files give the same name of the saved figures (only U, gamma_circ_p and gamma_circ_m are in it), "
+          "they overwrite each other")
 
 if compare_refs:
 
@@ -180,6 +213,53 @@ if compare_refs:
                  for i in range(n_realizations)}
 
     spectra += [("GinUE", gin_evals, True), ("Poisson", poi_evals, True)]
+
+
+###################################### IDEAL RATIOS ######################################
+
+ideal = None # lines of the ideal distributions of |z| and arg(z) for the ratio total figure, see plot_csr_total
+
+if (show_ratio_total or show_ratio_slices) and ratio_ideal:
+
+    # ideal GinUE: as complex_ratios_ideal of thesis-figs.py, but with more ratios, because it is drawn as a line; only the
+    # fine histograms of |z| and arg(z) are stored, the matrices are diagonalized once
+    n_fine = 100 # bins of the histograms
+    ideal_path = os.path.join(ref_dir, f"GinUE_ideal_ratios_n{ideal_size}_r{ideal_matrices}_bulk{ideal_bulk:g}_seed{seed}.npz")
+
+    if os.path.exists(ideal_path):
+        with np.load(ideal_path) as stored:
+            ideal_r, ideal_t, ideal_mean = stored["counts_r"], stored["counts_t"], stored["mean"]
+        print(f"ideal GinUE ratios loaded from {ideal_path}")
+
+    else:
+        print(f"ideal GinUE ratios: diagonalizing {ideal_matrices} matrices {ideal_size} x {ideal_size} (only once) ...")
+        rng = np.random.default_rng(seed + 2)
+        ideal_r, ideal_t, ideal_sums = np.zeros(n_fine), np.zeros(n_fine), np.zeros(2)
+
+        for _ in range(ideal_matrices):
+            G = (rng.normal(size=(ideal_size, ideal_size)) + 1j * rng.normal(size=(ideal_size, ideal_size))) / np.sqrt(2 * ideal_size)
+            zz, lam = complex_spacing_ratios(np.linalg.eigvals(G), return_centers=True)
+            zz = zz[np.abs(lam) < ideal_bulk]
+            ideal_r += np.histogram(np.abs(zz), bins=n_fine, range=(0, 1))[0]
+            ideal_t += np.histogram(np.angle(zz), bins=n_fine, range=(-np.pi, np.pi))[0]
+            ideal_sums += [np.abs(zz).sum(), -np.cos(np.angle(zz)).sum()]
+
+        ideal_mean = ideal_sums / ideal_r.sum()
+        os.makedirs(ref_dir, exist_ok=True)
+        np.savez(ideal_path, counts_r=ideal_r, counts_t=ideal_t, mean=ideal_mean)
+
+    print(f"ideal GinUE: {int(ideal_r.sum())} ratios, <r> = {ideal_mean[0]:.4f}, -<cos th> = {ideal_mean[1]:.4f} "
+          f"(reference {CSR_REF['GinUE'][0]}, {CSR_REF['GinUE'][1]})")
+
+    # the densities of the histograms, slightly smoothed (the angle is periodic); GinUE is invariant under complex
+    # conjugation, so the distribution of the angle is symmetric and both halves of its histogram are averaged;
+    # Poisson is exact, uniform in the disk
+    ideal_t = (ideal_t + ideal_t[::-1]) / 2
+    r_mid = (np.arange(n_fine) + 0.5) / n_fine
+    t_mid = -np.pi + (np.arange(n_fine) + 0.5) * 2 * np.pi / n_fine
+    ideal = [("GinUE (ideal)", "--", r_mid, gaussian_filter1d(ideal_r * n_fine / ideal_r.sum(), 2, mode="nearest"),
+              t_mid, gaussian_filter1d(ideal_t * n_fine / (2 * np.pi * ideal_t.sum()), 2, mode="wrap")),
+             ("Poisson (ideal)", ":", np.array([0, 1]), np.array([0, 2]), np.array([-np.pi, np.pi]), np.full(2, 1 / (2 * np.pi)))]
 
 
 ###################################### STATISTICS ######################################
@@ -369,7 +449,7 @@ if mark_z is not None:
         if show_figs:
             plt.show()
         else:
-            fig.savefig(os.path.join("figs", fig_dir, f"{label}_pseudodegeneracies.png"))
+            fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_pseudodegeneracies.{fig_format}"), dpi=300)
             plt.close("all")
 
 
@@ -396,7 +476,7 @@ if compare_refs and show_ref_spectra:
     if show_figs:
         plt.show()
     else:
-        fig.savefig(os.path.join("figs", fig_dir, "refs_spectrum.png"))
+        fig.savefig(os.path.join("figs", fig_dir, f"refs_spectrum.{fig_format}"), dpi=300)
         plt.close("all")
 
 if show_ratio_total:
@@ -408,8 +488,8 @@ if show_ratio_total:
 
         # the thesis figure, saved and (with show_figs) shown, as the ratio slices
         plot_csr_total(ratios[label], others=[(ratios[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")]
-                       if compare_refs else None, colors=colors, map=ratio_map, latex=True, show=show_figs,
-                       path=os.path.join("figs", fig_dir, f"{label}_ratio_total.png"))
+                       if compare_refs else None, colors=colors, map=ratio_map, ideal=ideal, latex=True, show=show_figs,
+                       path=os.path.join("figs", fig_dir, f"{stems[label]}.{fig_format}"))
 
 if show_ratio_window:
 
@@ -424,7 +504,8 @@ if show_ratio_window:
                               others=ref_windows)
 
         if not show_figs:
-            fig.savefig(os.path.join("figs", fig_dir, f"{label}_window_vs_refs.png" if compare_refs else f"{label}_window.png"))
+            fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_window_vs_refs.{fig_format}" if compare_refs
+                                     else f"{stems[label]}_window.{fig_format}"), dpi=300)
             plt.close("all")
 
 
@@ -437,7 +518,7 @@ if show_ratio_slices:
 
         # the thesis figure: the same (LaTeX) figure is saved and, with show_figs, shown, so that the sliders can stay on
         plot_csr_window_slices(windows[label], slice_positions, others=ref_windows, colors=colors, map=ratio_map,
-                               latex=True, show=show_figs, path=os.path.join("figs", fig_dir, f"{label}_ratio_slices.png"))
+                               ideal=ideal, latex=True, show=show_figs, path=os.path.join("figs", fig_dir, f"{stems[label]}_ratio_slices.{fig_format}"))
 
 
 ###################################### NN SPACINGS ######################################
@@ -563,7 +644,7 @@ if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slide
                                    title=f"check of the unfolding: simulated {name} spectra ({sp_note})")
 
             if not show_figs:
-                fig.savefig(os.path.join("figs", fig_dir, f"refs_spacings_{name}.png"))
+                fig.savefig(os.path.join("figs", fig_dir, f"refs_spacings_{name}.{fig_format}"), dpi=300)
                 plt.close("all")
 
     for label, _, is_ref in spectra:
@@ -577,7 +658,7 @@ if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slide
                                    others=[(kept[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")] if compare_refs else None)
 
             if not show_figs:
-                fig.savefig(os.path.join("figs", fig_dir, f"{label}_spacings.png"))
+                fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_spacings.{fig_format}"), dpi=300)
                 plt.close("all")
 
         if not show_unfolding:
@@ -643,7 +724,7 @@ if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slide
         if show_figs:
             plt.show()
         else:
-            fig.savefig(os.path.join("figs", fig_dir, f"{label}_spacings_unfolding.png"))
+            fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_spacings_unfolding.{fig_format}"), dpi=300)
             plt.close("all")
 
 

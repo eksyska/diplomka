@@ -287,7 +287,8 @@ def _density_image(ax, base, tail, lim=1.2, n_grid=300):
     cmap = ListedColormap(np.vstack([base(np.linspace(0, 1, 512)), hot(np.linspace(0, 1, 256))]))
 
     return ax.imshow(np.zeros((n_grid, n_grid)), origin="lower", cmap=cmap, interpolation="bilinear",
-                     extent=(-lim - half, lim + half, -lim - half, lim + half), vmin=0, vmax=3)
+                     extent=(-lim - half, lim + half, -lim - half, lim + half), vmin=0, vmax=3,
+                     rasterized=True) # in a pdf the image is resampled (bilinear) at the dpi of savefig, not stored as 300 x 300 pixels
 
 
 def _density_color(z, lim=1.2, n_grid=300):
@@ -503,11 +504,11 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
 
 
 def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35), title=None, labels=None,
-               share=(None, None), xaxis=True, map="color"):
+               share=(None, None), xaxis=True, map="color", ideal=None):
     """One row of the static ratio figures (plot_csr_window_slices, plot_csr_total): the density map (or the points) of
     the complex ratios in the complex plane, the P(|z|) and the P(arg z) histogram
 
-    The data are filled in the histograms, the other spectra are outlines over them.
+    The data are filled in the histograms, the other spectra are outlines over them, the ideal distributions lines.
 
     Args:
         fig (matplotlib.figure.Figure): figure to draw into
@@ -526,6 +527,9 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
             Defaults to True
         map (str, optional): "color" (density map relative to Poisson, see _density_color) or "scatter" (the ratios of
             the data as points, no color scale). Defaults to "color"
+        ideal (list, optional): lines drawn over the histograms, one tuple (label, linestyle, r, P(r), theta, P(theta))
+            for each: the label is for the legend of the P(|z|) panel, the others are the arrays of the lines.
+            Defaults to None
 
     Returns:
         (Axes, Axes, Axes, AxesImage): the map, P(|z|), P(arg z) and the image of the map (for the colorbar), None
@@ -544,7 +548,8 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
         im = None # no color scale, no colorbar
         # alpha 0.5 as in the slider, but many points would merge into a solid disk: the opacity falls as 1 / # of points, so
         # that the darkness is the density relative to the mean (as in the color map) whatever the number of points
-        a.plot(sel[0].real, sel[0].imag, ".", ms=1, alpha=min(0.5, 4000 / max(len(sel[0]), 1)), color=series[0])
+        a.plot(sel[0].real, sel[0].imag, ".", ms=1, alpha=min(0.5, 4000 / max(len(sel[0]), 1)), color=series[0],
+               rasterized=True) # a pdf would otherwise hold every point as an object
     else:
         raise ValueError(f"map must be 'color' or 'scatter', got {map!r}")
     if map == "scatter":
@@ -566,7 +571,12 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
     a_abs = fig.add_subplot(specs[1], sharex=share[0], sharey=share[0])
     a_arg = fig.add_subplot(specs[2], sharex=share[1], sharey=share[1])
 
-    for ax_h, f, edges, y_max in [(a_abs, np.abs, edges_abs, hist_lim[0]), (a_arg, np.angle, edges_arg, hist_lim[1])]:
+    for ax_h, f, edges, y_max, cols in [(a_abs, np.abs, edges_abs, hist_lim[0], slice(2, 4)),
+                                        (a_arg, np.angle, edges_arg, hist_lim[1], slice(4, 6))]:
+
+        for entry in ideal or []:
+            x, y = entry[cols]
+            ax_h.plot(x, y, color="k", ls=entry[1], lw=1, alpha=0.6, label=entry[0] if ax_h is a_abs else None)
 
         highest = (0, 0) # height and position of the highest bar of any spectrum
         for j, z_i in enumerate(sel):
@@ -599,7 +609,7 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
 
 
 def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color",
-                           latex=False, path=None, show=True):
+                           ideal=None, latex=False, path=None, show=True):
     """Static version of plot_csr_window_slider for the thesis: the window curves on top with a vertical line at every
     chosen position, below them in one row per position the complex spacing ratios of that window in the complex
     plane, the |z| and arg(z) histograms
@@ -624,8 +634,11 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             see plot_csr_window_slider). Defaults to "default"
         map (str, optional): "color" (density map relative to Poisson, see plot_csr_window_slider) or "scatter" (the
             ratios of the window as points, no smoothing and no colorbar). Defaults to "color"
+        ideal (list, optional): black lines over the histograms, as in plot_csr_total (one tuple (label, linestyle, r,
+            P(r), theta, P(theta)) for each), here without a legend. Defaults to None
         latex (bool, optional): all labels in the LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
-        path (str, optional): the figure is saved there (png, 300 dpi). Defaults to None
+        path (str, optional): the figure is saved there, in the format of its extension (300 dpi for the raster
+            parts). Defaults to None
         show (bool, optional): Defaults to True
 
     Returns:
@@ -709,7 +722,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             # the axes of the histograms are shared along the columns, the x axes are labelled only in the last row
             a, a_abs, a_arg, im = _ratio_row(fig, [bottom[k, c] for c in range(3)], sel, series, base, tail, bins, hist_lim,
                                              title=f"({letter}) {xlabel} $\\in$ {interval}",
-                                             share=(ax_abs0, ax_arg0), xaxis=k == n_row - 1, map=map)
+                                             share=(ax_abs0, ax_arg0), xaxis=k == n_row - 1, map=map, ideal=ideal)
             if k == 0:
                 ax_abs0, ax_arg0, image = a_abs, a_arg, im # all maps have the same scale, one colorbar
 
@@ -727,7 +740,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
     return fig
 
 
-def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color", latex=False,
+def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color", ideal=None, latex=False,
                    path=None, show=True):
     """Complex spacing ratios of the whole spectrum, without the sliding window, for the thesis: the density map (or the
     points) in the complex plane and the |z| and arg(z) histograms, in the style of one row of plot_csr_window_slices
@@ -744,8 +757,11 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
             see plot_csr_window_slider). Defaults to "default"
         map (str, optional): "color" (density map relative to Poisson, see plot_csr_window_slider) or "scatter" (the
             ratios as points, no smoothing and no colorbar). Defaults to "color"
+        ideal (list, optional): black lines over the histograms, one tuple (label, linestyle, r, P(r), theta, P(theta))
+            for each, e.g. the ideal (large N) GinUE and Poisson distributions; they are in the legend. Defaults to None
         latex (bool, optional): all labels in the LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
-        path (str, optional): the figure is saved there (png, 300 dpi). Defaults to None
+        path (str, optional): the figure is saved there, in the format of its extension (300 dpi for the raster
+            parts). Defaults to None
         show (bool, optional): Defaults to True
 
     Returns:
@@ -755,7 +771,6 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
     series, _, base, tail = _ratio_colors(colors)
 
     sel = [z] + [z_i for z_i, _ in others or []]
-    labels = ["data" if others else None] + [label for _, label in others or []]
 
     with plt.rc_context(LATEX_RC if latex else {}):
 
@@ -774,10 +789,7 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
         fig = plt.figure(figsize=(width, height))
         grid = fig.add_gridspec(1, 3, left=edge / width, right=1 - edge / width, top=1 - top / height, bottom=1.2 / height)
 
-        a_map, a_abs, a_arg, im = _ratio_row(fig, [grid[0, c] for c in range(3)], sel, series, base, tail, bins, hist_lim,
-                                             labels=labels, map=map)
-        if others:
-            a_abs.legend(fontsize=6.5, loc="upper left")
+        a_map, a_abs, a_arg, im = _ratio_row(fig, [grid[0, c] for c in range(3)], sel, series, base, tail, bins, hist_lim, map=map, ideal=ideal)
 
         if map == "color":
             cax = fig.add_axes([0.1, 0.05, 0.2, 0.02])
