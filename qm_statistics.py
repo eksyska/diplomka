@@ -1,8 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
-from scipy import stats, spatial
-import mpmath as mp
+from scipy import stats, spatial, special
 
 from math_funcs import *
 from math_funcs import _ALL
@@ -154,6 +153,13 @@ CSR_REF = {
     "Poisson": (2/3, 0.0),
 }
 
+# reference values (<s^2>, <d sqrt(ρ)>) of the unfolded NN spacings (see normalized_nn_spacings): the second moment
+# of the spacing with unit mean and the mean NN distance in units of the local mean level distance
+SPACING_REF = {
+    "GinUE":   (1.0875, 0.6448),
+    "Poisson": (4/np.pi, 0.5),
+}
+
 
 def slice_csr(z, centers, n_slices, slice_by="abs"):
     """Split complex spacing ratios into slices by the size of the eigenvalue they belong to,
@@ -186,6 +192,10 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
     The window [c - width/2, c + width/2] is moved with its center c from the smallest
     (+ width/2 with include_start) to the largest eigenvalue size, in each position <|r|> and -<cos θ>
     are computed from the ratios whose eigenvalue lies in the window
+
+    The unfolded NN spacings d sqrt(ρ) (normalized_nn_spacings(..., normalize=False)) can be given instead of the
+    ratios, "mean_abs" is then their mean in the window (0.5 for Poisson, 0.6448 for GinUE) and "mean_cos" has
+    no meaning; plot_NN_spacings shows the spacing distribution of the windows
 
     Args:
         z (complex np.ndarray): complex spacing ratios
@@ -406,37 +416,99 @@ def level_spacings(evals, unfolding=False, degree=5):
 
     return spacings
 
-def normalized_nn_spacings(evals, kde_bw=None, remove_edge_frac=0.1, min_dist=1e-12):
-    """Compute normalized nearest-neighbour spacings for complex eigenvalues."""
+def normalized_nn_spacings(evals, n_smooth=3.0, edge=2.0, real_strip=2.0, normalize=True,
+                           return_centers=False, full_output=False):
+    """Nearest-neighbour spacings of complex eigenvalues, unfolded by the local smooth density
+
+    A complex spectrum cannot be unfolded by a map λ -> N(λ) as a real one. Instead the distance d of every
+    eigenvalue to its nearest neighbour is measured in units of the local mean level distance,
+    s = d sqrt(ρ(λ)), and s is divided by its mean, so that <s> = 1.
+
+    The smooth density ρ is a gaussian kernel estimate whose width follows the density itself,
+
+        ρ(λ_i) = sum_{j != i} exp(-|λ_i - λ_j|^2 / 2σ_i^2) / (2π σ_i^2),    σ_i = n_smooth / sqrt(ρ(λ_i)),
+
+    i.e. the density is smoothed over n_smooth local mean level distances everywhere (a fixed width would smooth
+    over hundreds of levels in the dense parts of the spectrum and over none in the sparse ones). The eigenvalue
+    itself is left out and its nearest neighbour is one of ~2π n_smooth^2 levels under the kernel, so the estimate
+    hardly depends on the distance it normalizes.
+
+    The NN distances are taken in the full spectrum. Only afterwards are eigenvalues left out of the statistics:
+     - closer than edge kernel widths σ to the edge of the spectrum, where the kernel reaches outside and
+       the density is underestimated. The edge are the eigenvalues with an empty sector wider than 90° among
+       their nearest neighbours (the outermost layer, also around holes and isolated eigenvalues); a density
+       gradient does not open such a sector, so the dense and the sparse parts of the bulk are treated alike
+     - in a spectrum symmetric under complex conjugation, the eigenvalues closer than real_strip local mean
+       level distances to the real axis (the real ones follow their own statistics, and the nearest neighbour
+       of those next to the axis is their own mirror image), and the whole lower half-plane, which only
+       repeats the spacings of the upper one
+
+    Args:
+        evals (complex np.ndarray): eigenvalues of one symmetry block
+        n_smooth (float, optional): width σ of the kernel in units of the local mean level distance ρ^(-1/2),
+            at least 1.5 (the edge is found among the neighbours under the kernel). Defaults to 3.0
+        edge (float, optional): margin left out at the edge of the spectrum in units of σ. Defaults to 2.0
+        real_strip (float, optional): half-width of the strip around the real axis left out of a conjugation
+            symmetric spectrum, in units of the local mean level distance. Defaults to 2.0
+        normalize (bool, optional): divide s by its mean over the eigenvalues that are kept. False returns
+            d sqrt(ρ), whose mean is 1/2 for Poisson and 0.6448 for GinUE (to pool blocks before normalizing,
+            or to compare parts of one spectrum). Defaults to True
+        return_centers (bool, optional): also return the eigenvalue of each spacing. Defaults to False
+        full_output (bool, optional): return the spacings of all eigenvalues together with the density and
+            the reason why an eigenvalue was left out of the statistics. Defaults to False
+
+    Returns:
+        float np.ndarray: unfolded spacings of the eigenvalues kept in the statistics
+        (float np.ndarray, complex np.ndarray): spacings and their eigenvalues (if return_centers)
+        (float np.ndarray, complex np.ndarray, float np.ndarray, int np.ndarray): spacings of all eigenvalues,
+            the eigenvalues, the smooth density at each of them and a flag: 0 = kept in the statistics,
+            1 = left out at the edge, 2 = left out by the conjugation symmetry (if full_output)
+    """
 
     evals = np.asarray(evals, dtype=np.complex128)
     pts = np.column_stack((evals.real, evals.imag))
-    M = len(pts)
+    tree = cKDTree(pts)
 
-    # estimate local 2D density
-    rho = stats.gaussian_kde(pts.T, bw_method=kde_bw)(pts.T)/(2*np.pi)
+    # neighbours within ~3σ: π (3σ)^2 ρ = 9π n_smooth^2 of them; column 0 is the eigenvalue itself
+    k = min(int(np.ceil(9 * np.pi * n_smooth**2)), len(evals) - 1)
+    dists, idx = tree.query(pts, k=k + 1)
+    d2, r2 = dists[:, 1:]**2, dists[:, -1]**2
 
-    # remove outer points
-    r = np.linalg.norm(pts - pts.mean(axis=0), axis=1)
-    cutoff = np.quantile(r, 1 - remove_edge_frac)
-    keep = np.where(r <= cutoff)[0] if M > 5 else np.arange(M)
-    pts, rho = pts[keep], rho[keep]
+    # first guess from the distance to the k-th neighbour, then the width is made consistent with the density
+    # it gives; the kernel is cut at the k-th neighbour, the missing tail is exact for a locally uniform density
+    rho = k / (np.pi * r2)
+    for _ in range(3):
+        var = n_smooth**2 / rho
+        rho = np.exp(-d2 / (2 * var[:, None])).sum(axis=1) / (2 * np.pi * var * (1 - np.exp(-r2 / (2 * var))))
 
-    # compute nearest-neighbour distances
-    dists, _ = spatial.cKDTree(pts).query(pts, k=2)
-    spacings_raw = dists[:, 1]
+    # widest sector without any of the 64 nearest neighbours, including the one across the cut of the angle at ±π;
+    # uncorrelated bulk eigenvalues have one wider than 90° with a probability 64 * 0.75^63 ~ 1e-6
+    ang = np.sort(np.angle(evals[idx[:, 1:65]] - evals[:, None]), axis=1)
+    on_edge = np.maximum(np.diff(ang, axis=1).max(axis=1), 2 * np.pi - (ang[:, -1] - ang[:, 0])) > np.pi / 2
 
-    # remove degenerate or almost-zero distances
-    valid_indices = spacings_raw > min_dist
-    spacings_raw = spacings_raw[valid_indices]
-    rho = rho[valid_indices]
+    flag = np.zeros(len(evals), dtype=int)
+    if on_edge.any():
+        flag[cKDTree(pts[on_edge]).query(pts)[0] <= edge * n_smooth / np.sqrt(rho)] = 1
 
-    # normalize by density and mean
-    spacings_norm = spacings_raw * np.sqrt(rho)
-    spacings_norm /= spacings_norm.mean()
+    # every eigenvalue has its complex conjugate in the spectrum
+    if tree.query(np.column_stack((evals.real, -evals.imag)))[0].max() < 1e-6 * np.abs(evals).max():
+        flag[evals.imag <= real_strip / np.sqrt(rho)] = 2
 
-    return spacings_norm
-    
+    keep = flag == 0
+    s = dists[:, 1] * np.sqrt(rho)
+
+    if normalize:
+        s = s / s[keep].mean()
+
+    if full_output:
+        return s, evals, rho, flag
+
+    if return_centers:
+        return s[keep], evals[keep]
+
+    return s[keep]
+
+
 def r_statistic(evals):
     evals = np.sort(evals)
     s = np.diff(evals)
@@ -503,37 +575,48 @@ def poisson(s):
     return np.exp(-s)
 
 def poisson2d(s):
-    return np.pi/2 * s * np.exp(-np.pi * s**4)
+    """NN spacing distribution of uncorrelated points in the plane, P(s) = π/2 s exp(-π s^2 / 4) (unit mean spacing)"""
+    return np.pi/2 * s * np.exp(-np.pi/4 * s**2)
 
 def wigner(s):
     return np.pi/2 * s * np.exp(-np.pi/4 * s**2)
 
-def p_ginUE(s, K=50, J=50):
-    """computes Ginimbre ansamble from p_GIN (s) = product_k(gamma_func(1+l, s^2)/k!) sum_j((2s^2j+1 e^-s^2)/gamma_func(1+j, s^2))
+def p_ginUE(s, K=50, J=50, unit_mean=True):
+    """NN spacing distribution of the Ginibre unitary ensemble
+
+        p(s) = product_k(Γ(1+k, s^2) / k!) sum_j(2 s^(2j+1) e^(-s^2) / Γ(1+j, s^2)),
+
+    for eigenvalues of density 1/π, where the mean spacing is sbar = 1.1429. With unit_mean the distribution
+    of the spacing with unit mean is returned, P(s) = sbar p(sbar s), the one to compare unfolded spacings with.
 
     Args:
-        s (_type_): _description_
-        K (int, optional): _description_. Defaults to 50.
-        J (int, optional): _description_. Defaults to 50.
+        s (float or np.ndarray): spacings
+        K (int, optional): # of factors of the (infinite) product, enough for s^2 << K. Defaults to 50.
+        J (int, optional): # of terms of the (infinite) sum, enough for s^2 << J. Defaults to 50.
+        unit_mean (bool, optional): rescale to unit mean spacing. Defaults to True.
 
     Returns:
-        _type_: _description_
+        float np.ndarray: probability density at s
     """
 
-    mp.mp.dps = 50
+    s = np.asarray(s, dtype=float)
 
-    s = mp.mpf(s)
-    s2 = s**2
+    if unit_mean:
+        # mean spacing by the trapezoid rule, p is negligible above s = 3
+        x = np.linspace(0, 5, 2001)
+        xp = x * p_ginUE(x, K, J, unit_mean=False)
+        sbar = np.sum((xp[1:] + xp[:-1]) * np.diff(x)) / 2
+        return sbar * p_ginUE(sbar * s, K, J, unit_mean=False)
 
-    # infinite product (truncated)
-    prod = mp.mpf(1)
-    for k in range(1, K + 1):
-        prod *= mp.gammainc(1 + k, s2, mp.inf) / mp.factorial(k)
+    s2 = s[..., None]**2
+    n = np.arange(1, max(K, J) + 1)
+    q = special.gammaincc(1 + n, s2) # Γ(1+n, s^2) / n!
 
-    # infinite sum (truncated)
-    summ = mp.mpf(0)
-    for j in range(1, J + 1):
-        summ += (2 * s**(2*j + 1) * mp.e**(-s2)) / mp.gammainc(1 + j, s2, mp.inf)
+    # the terms of the sum through their logarithm, s^(2j+1) / j! alone overflows;
+    # far in the tail the product underflows to 0 and the terms to 0 / 0, the density there is 0
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        terms = np.exp((2 * n[:J] + 1) * np.log(s[..., None]) - s2 - special.gammaln(1 + n[:J]) - np.log(q[..., :J]))
+        p = np.prod(q[..., :K], axis=-1) * 2 * terms.sum(axis=-1)
 
-    return prod * summ
+    return np.nan_to_num(p)
 
