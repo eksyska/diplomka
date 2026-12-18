@@ -1,8 +1,10 @@
 import os
 import io
+import sys
 import csv
 import glob
 import time
+import argparse
 import contextlib
 import numpy as np
 
@@ -20,6 +22,12 @@ run can be restarted with the same settings and it continues where it stopped (f
 With save_evals = True the eigenvalues of all blocks of every grid point are also stored, one .npz file
 per point in the folder evals_dir. The statistics of any part of the spectrum (e.g. the eigenvalues closest
 to zero) can then be computed afterwards without recomputing the scan, see csr_stats and plot_scan_selected.
+
+The scans of the thesis are defined in runs.py and started there by name (python runs.py L3N8). The setting run_on
+there decides where they are computed: on this computer (this file in one process through the whole grid)
+or on a Slurm cluster (a job array whose tasks share the grid, see run_scan and chimera/README.md). runs.py calls
+this file with command line arguments, see the end of the SCAN block. compute_scan = True below runs the SCAN block
+as it is, on this computer.
 """
 
 ################## WHAT TO DO ##################
@@ -35,7 +43,7 @@ latex = True # all text of the figures in the LaTeX font of the thesis (needs La
 
 # scans with stored eigenvalues (save_evals = True), CSV files of the full spectrum have the same name without "_evals"
 evals_dirs = [
-    "data/scan_U_gcircp_circulation_L3_N11_J1_gm0.0_evals",
+    "data/scan_U_gcircp_circulation_L4_N7_J1_gm0.0_evals",
 ]
 
 frac = 1 # show_scan_selected: fraction of the eigenvalues with the smallest |λ| used for the statistics
@@ -49,9 +57,6 @@ kappas = [0,1] # show_scan_selected: translation sectors κ to use, e.g. [0, 1] 
 L = 4
 N = 5
 
-n_cut = N
-n_local_max = n_cut
-
 J = 1
 
 f = 0.7 #driving
@@ -64,15 +69,45 @@ g_circ_m = 0.0 # directed circulation minus
 g_bpl = 0.3 # bond phase locking
 
 config_name = "circulation"
-config = CONFIGS[config_name] #config encodes symmetries, driving and nullified gammas
 
 # scanned grid
 U_values = np.linspace(-25, 0, 101)
 g_circ_p_values = np.linspace(0, 5, 81)
 
-out_path = f"data/scan_U_gcircp_{config_name}_L{L}_N{N}_J{J}_gm{g_circ_m}.csv"
+kappa_list = list(range(L)) # translation sectors κ computed
 
 save_evals = True # store the eigenvalues of every grid point (needed for plot_scan_selected)
+
+# Command line (used by runs.py): the arguments replace the settings above, switch compute_scan on and the figures off, e.g.
+#   python data.py --L 3 --N 14 --g_circ_m 2 --U -20 0 81 --g 2 7 81
+# (--U, --g: start, stop, number of points of np.linspace; settings that are not given keep the values above)
+# --kappa computes a single sector κ, the big systems are split like this into one computation per block (runs.py point)
+if len(sys.argv) > 1:
+    parser = argparse.ArgumentParser(description="scan of data.py, the settings not given are taken from the SCAN block")
+    parser.add_argument("--L", type=int, default=L)
+    parser.add_argument("--N", type=int, default=N)
+    parser.add_argument("--g_circ_m", type=float, default=g_circ_m)
+    parser.add_argument("--U", type=float, nargs=3, metavar=("START", "STOP", "NUM"), help="U values")
+    parser.add_argument("--g", type=float, nargs=3, metavar=("START", "STOP", "NUM"), help="g_circ_p values")
+    parser.add_argument("--kappa", type=int, help="compute only this sector κ (the output name gets _k<κ>)")
+    args = parser.parse_args()
+
+    L, N, g_circ_m = args.L, args.N, args.g_circ_m
+    if args.U is not None:
+        U_values = np.linspace(args.U[0], args.U[1], int(args.U[2]))
+    if args.g is not None:
+        g_circ_p_values = np.linspace(args.g[0], args.g[1], int(args.g[2]))
+    if args.kappa is not None:
+        kappa_list = [args.kappa]
+    compute_scan, show_scan_full, show_scan_selected = True, False, False
+
+n_cut = N
+n_local_max = n_cut
+config = CONFIGS[config_name] #config encodes symmetries, driving and nullified gammas
+
+# a scan of a single sector κ has its own files (_k<κ>), they never mix with the scans of all sectors
+k_tag = f"_k{kappa_list[0]}" if len(kappa_list) == 1 else ""
+out_path = f"data/scan_U_gcircp_{config_name}_L{L}_N{N}_J{J}_gm{g_circ_m}{k_tag}.csv"
 evals_dir = os.path.splitext(out_path)[0] + "_evals"
 
 
@@ -146,8 +181,15 @@ def load_point_evals(path):
     return load_block_evals(path)
 
 
-def load_done_evals(folder):
+def load_done_evals(folder, parity_g=None):
     """Grid points whose eigenvalues are already stored
+
+    Args:
+        folder (str): folder of the scan
+        parity_g (float, optional): the points with g_circ_p = parity_g count as done only if their sectors κ = 0 were
+            split by the reflection parity (stored parameter parity). With parity_g = g_circ_m (γ+ = γ-, where the
+            parity is a symmetry, see BoseHubbard.build_L_blocks) the points stored before the split are computed
+            again. Defaults to None (every stored point is done)
 
     Returns:
         set: (U, g_circ_p) keys of finished points
@@ -156,6 +198,10 @@ def load_done_evals(folder):
     done = set()
     for path in glob.glob(os.path.join(folder, "U=*_g=*.npz")):
         U, g = os.path.basename(path)[2:-4].split("_g=")
+        if parity_g is not None and float(g) == parity_g:
+            with np.load(path) as data:
+                if not ("parity" in data.files and data["parity"]):
+                    continue
         done.add(_key(U, g))
 
     return done
@@ -276,14 +322,27 @@ def re_window(lo, hi):
 
 def run_scan():
 
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    done_csv = load_done(out_path)
-    done = load_done_evals(evals_dir) if save_evals else done_csv
+    # Slurm job array: the task computes only its share of the grid, the points are dealt out to the tasks like cards
+    # (point k goes to task k % #tasks, so any #tasks covers the whole grid). Parallel appends to one CSV file are not
+    # safe on the shared disk -> every task writes its rows to its own file in the _parts folder, they are merged
+    # after the run (python runs.py merge). Outside of a job array (on this computer): the whole grid, rows go to out_path.
+    n_tasks = int(os.environ.get("SLURM_ARRAY_TASK_COUNT", 1))
+    task = int(os.environ.get("SLURM_ARRAY_TASK_ID", 0)) % n_tasks
+    csv_path = out_path if n_tasks == 1 else os.path.join(os.path.splitext(out_path)[0] + "_parts", f"task{task}.csv")
+    # The points γ+ = γ- (g_circ_p = g_circ_m) are split by the reflection parity, the points stored before the split
+    # are computed again (load_done_evals). Their new row is written after the old one and the last row of a point wins
+    # (load_grid, runs.py merge). In a job array the old row can be in the file of another task, so the new rows
+    # go to their own files, which the merge reads last.
+    parity_path = out_path if n_tasks == 1 else os.path.join(os.path.dirname(csv_path), f"parity{task}.csv")
 
-    grid = [(U, g) for U in U_values for g in g_circ_p_values]
+    os.makedirs(os.path.dirname(csv_path), exist_ok=True)
+    done_csv = load_done(csv_path) | load_done(parity_path)
+    done = load_done_evals(evals_dir, parity_g=g_circ_m) if save_evals else done_csv
+
+    grid = [(U, g) for U in U_values for g in g_circ_p_values][task::n_tasks]
     todo = [(U, g) for U, g in grid if _key(U, g) not in done]
-    print(f"{evals_dir if save_evals else out_path}: {len(grid) - len(todo)}/{len(grid)} points already done, "
-          f"{len(todo)} to compute")
+    print(f"{evals_dir if save_evals else csv_path} (task {task} of {n_tasks}): "
+          f"{len(grid) - len(todo)}/{len(grid)} points already done, {len(todo)} to compute")
 
     if not todo:
         return
@@ -296,7 +355,7 @@ def run_scan():
     bh = BoseHubbard(L, N, J, U_values[0], config, (f, det),
                      (g_loss, g_pump, g_deph, g_circ_p_values[0], g_circ_m, g_bpl),
                      n_local_max=n_local_max, n_cut=n_cut,
-                     kappa_list=[0, 1, 2], pi_list=[], N_pairs=[(N, N)])
+                     kappa_list=kappa_list, pi_list=[], N_pairs=[(N, N)])
 
     fock_basis = bh.build_basis(fixed_N=False)
     L_basis = bh.build_sym_basis(fock_basis)
@@ -305,6 +364,7 @@ def run_scan():
 
         bh.U = U
         bh.gamma = (g_loss, g_pump, g_deph, g, g_circ_m, g_bpl)
+        parity = bool(g == g_circ_m) # build_L_blocks splits the sectors κ = 0 by π, labels (N, N, κ, π)
 
         t0 = time.time()
         block_evals = None
@@ -317,23 +377,26 @@ def run_scan():
             r_mean, cos_mean, n_ratios = np.nan, np.nan, 0
         dt = time.time() - t0
 
-        # points of an older run without eigenvalues are already in the CSV, their row is kept
-        if _key(U, g) not in done_csv:
-            append_row(out_path, {"U": U, "g_circ_p": g, "r_mean": r_mean, "cos_mean": cos_mean,
-                                  "n_ratios": n_ratios, "time": round(dt, 3), **params})
+        # points of an older run without eigenvalues are already in the CSV, their row is kept;
+        # a point γ+ = γ- gets a new row in any case (its old row is from before the parity split)
+        if parity or _key(U, g) not in done_csv:
+            append_row(parity_path if parity else csv_path,
+                       {"U": U, "g_circ_p": g, "r_mean": r_mean, "cos_mean": cos_mean,
+                        "n_ratios": n_ratios, "time": round(dt, 3), **params})
 
         # written last: the point counts as done only when both the CSV row and the eigenvalues exist
         if save_evals and block_evals is not None:
-            save_point_evals(evals_dir, U, g, block_evals, params)
+            save_point_evals(evals_dir, U, g, block_evals, {**params, "parity": parity})
 
         print(f"[{i}/{len(todo)}] U = {U:.4g}, g_circ_p = {g:.4g}: <r> = {r_mean:.4f}, "
-              f"-<cos th> = {cos_mean:.4f}  ({n_ratios} ratios, {dt:.1f} s)")
+              f"-<cos th> = {cos_mean:.4f}  ({n_ratios} ratios, {dt:.1f} s){', split by parity' if parity else ''}")
 
 
 ###################################### LOADING ######################################
 
 def _to_grid(points):
-    """Arranges (U, g_circ_p, <|r|>, -<cos θ>) tuples into 2D arrays, missing points are np.nan"""
+    """Arranges (U, g_circ_p, <|r|>, -<cos θ>) tuples into 2D arrays, missing points are np.nan
+    (of more tuples of one point the last one is used: the CSV row of a recomputed point comes after the old one)"""
 
     U = np.unique([p[0] for p in points])
     g = np.unique([p[1] for p in points])
@@ -382,7 +445,9 @@ def load_grid_selected(folder, select=None, min_count=200, kappas=None):
         block_evals, params = load_point_evals(path)
 
         if kappas is not None:
-            pos = -2 if CONFIGS[params["config"]].has_parity else -1 # sector label: (M or N_i, N_j, ..., κ[, π])
+            # sector label: ([M or N_i, N_j,] κ[, π]), π only where the parity is a symmetry (e.g. at γ+ = γ-)
+            cfg = CONFIGS[params["config"]]
+            pos = 2 if cfg.N_strong else 1 if cfg.N_weak else 0
             block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
             if not block_evals:
                 raise ValueError(f"{path} has no sector with κ in {list(kappas)}")
@@ -462,6 +527,9 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="
                     ax[k, col].set_title(title)
 
             cb = fig.colorbar(im, ax=ax[k, :], label=ylabel)
+            # TwoSlopeNorm stretches both halves of the colorbar to the same length, so the ticks are unevenly spaced;
+            # a linear axis keeps them evenly spaced (the light center of the colors is then off the middle)
+            cb.ax.set_yscale("linear")
             # reference values as lines in the colorbar, labeled on its left side
             for (name, ref), ls in zip(CSR_REF.items(), ["--", ":"]):
                 cb.ax.axhline(ref[k], color="k", ls=ls, lw=1.2)

@@ -1,0 +1,3 @@
+# scripts for the Linux cluster keep LF line endings (core.autocrlf would give them CRLF on checkout and bash fails)
+*.sh text eol=lf
+*.sbatch text eol=lf
