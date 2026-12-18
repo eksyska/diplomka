@@ -16,7 +16,8 @@ local density.
 
 With compare_refs = True the same statistics are computed for GinUE (chaotic) and Poisson (regular)
 spectra, so the curves of the data can be compared with the ideal ones, including their noise and
-their behaviour at the spectrum edges.
+their behaviour at the spectrum edges. Without a data file (evals_files empty) the ratio slider and the ratio
+slices show only the window curves (<r>, -<cos θ>) of the references.
 
 The settings come in three parts: DATA (which files and which translation sectors κ of them), FIGURES (a switch
 for every figure) and PARAMETERS (of the statistics).
@@ -47,7 +48,7 @@ evals_files = [
     "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
 ]
 
-kappas = [0,1,2] # translation sectors κ of the files to use, e.g. [0, 1] (None = all stored sectors); every sector is a block,
+kappas = None # translation sectors κ of the files to use, e.g. [0, 1] (None = all stored sectors); every sector is a block,
               # the ratios are computed in each block and pooled, so the other blocks are just left out. The selection is
               # added to the label of the spectrum (titles, file names of the saved figures)
 
@@ -55,11 +56,27 @@ kappas = [0,1,2] # translation sectors κ of the files to use, e.g. [0, 1] (None
 ################## FIGURES ##################
 # every figure has its own switch, one figure per data file unless said otherwise; the tables are printed whatever is shown
 
-show_figs = True # False = the figures are saved to figs/fig_dir instead of shown (the sliders can only be shown,
+show_figs = False # False = the figures are saved to figs/fig_dir instead of shown (the sliders can only be shown,
                  # the ratio slices and the ratio total are saved and shown)
+
+# complex spacing ratios
+show_ratio_total = False     # static: the ratios of the whole spectrum (the classic statistic, frac), no window: the complex plane
+                             # and the |z| and arg(z) histograms; the thesis figure (LaTeX fonts, needs LaTeX): always saved
+                             # to figs/fig_dir, also shown with show_figs
+show_ratio_slider = False     # interactive: the ratios of the window at the slider position; without a data file
+                             # (evals_files empty) only the window curves of the references (with compare_refs), no slider
+show_ratio_slices = True     # static: the window curves, the ratios of the windows at slice_positions below them and the
+                             # spectrum with the windows highlighted at the bottom right, the thesis figure (LaTeX fonts,
+                             # needs LaTeX): always saved to figs/fig_dir, also shown with show_figs;
+                             # without a data file only the window curves of the references (refs_sliced.pdf)
+
+slice_positions = [60] # window centers of the ratio slices (show_ratio_slices), in the units of slice_by
+slice_legend = "lower left" # legend of the <r> panel of the ratio slices: "lower left" or "lower right" (off the curves)
+
 fig_dir = "evals_analysis"
 fig_format = "pdf" # format of the saved figures: "pdf" (vector, for the thesis) or "png"; the files of a data file are named
-                   # after its parameters, e.g. U-10gp1.0gm0.0_ratio_total.pdf (U, gamma_circ_p, gamma_circ_m)
+                   # after its parameters, e.g. U-10gp1.0gm0.0.pdf for the ratio total, U-10gp1.0gm0.0_sliced.pdf
+                   # (U, gamma_circ_p, gamma_circ_m)
 colors = "mycolor" # colours of the ratio slider (density map, histograms, curves): "default" or "mycolor" (as in thesis.tex)
 ratio_map = "color" # complex plane of the ratio figures (total, slices, slider): "color" (density map relative to Poisson, smoothed
                     # by a Gaussian) or "scatter" (just the ratios as points, no smoothing and no colorbar)
@@ -67,17 +84,9 @@ ratio_ideal = True # ratio total and slices: black lines of the ideal (large N) 
                    # of |z| and arg(z) over the histograms (with a legend only in the total); the GinUE one is computed
                    # once (ideal_* below) and stored in ref_dir
 
-# complex spacing ratios
-show_ratio_total = False     # static: the ratios of the whole spectrum (the classic statistic, frac), no window: the complex plane
-                             # and the |z| and arg(z) histograms; the thesis figure (LaTeX fonts, needs LaTeX): always saved
-                             # to figs/fig_dir, also shown with show_figs
-show_ratio_slider = False     # interactive: the ratios of the window at the slider position
-show_ratio_slices = True     # static: the window curves with the ratios of the windows at slice_positions below them,
-                             # the thesis figure (LaTeX fonts, needs LaTeX): always saved to figs/fig_dir, also shown with show_figs
+
 show_ratio_window = False    # <r> and -<cos θ> of the sliding window against the window position
 show_pseudo = False          # pseudodegeneracies: the marked pairs in the spectrum, their map and histograms
-
-slice_positions = [12, 13.5, 17] # window centers of the ratio slices (show_ratio_slices), in the units of slice_by
 
 # unfolded NN spacings (with all four off they are not computed and their table is not printed)
 show_spacing_slider = False  # interactive: P(s) of the window at the slider position
@@ -152,13 +161,14 @@ for path in evals_files:
 
     if kappas is not None:
 
-        # the sector label is (N_i, N_j, κ) or (M, κ), with parity (κ, π); the config of the file is the start of its name
-        # (test.py), the files store no parameters
+        # the sector label is ([M or N_i, N_j,] κ[, π]), π only where the parity is a symmetry (e.g. at γ+ = γ-);
+        # the config of the file is the start of its name (test.py), the files store no parameters
         config_name = next((c for c in CONFIGS if label.startswith(c + "_L")), None)
         if config_name is None:
             raise ValueError(f"{label}: the name does not start with a known config {list(CONFIGS)}_L..., "
                              f"cannot tell where κ is in the sector label")
-        pos = -2 if CONFIGS[config_name].has_parity else -1
+        cfg = CONFIGS[config_name]
+        pos = 2 if cfg.N_strong else 1 if cfg.N_weak else 0
 
         stored = sorted({k[pos] for k in block_evals})
         if any(kappa not in stored for kappa in kappas):
@@ -296,6 +306,11 @@ for name, (r, c) in CSR_REF.items():
     print(f"{name + ' (theory)':<{w}} {'':>8}   {r:.4f}            {c:.4f}")
 
 ref_windows = [(windows["GinUE"], "GinUE (simulated)"), (windows["Poisson"], "Poisson (simulated)")] if compare_refs else None
+
+# spectra of the ratio slices and the ratio slider: the data, without a data file the references only (None)
+slice_labels = [label for label, _, is_ref in spectra if not is_ref] or ([None] if compare_refs else [])
+if not slice_labels and (show_ratio_slices or show_ratio_slider):
+    print("Warning: no data file and compare_refs = False, the ratio slices and the ratio slider have nothing to draw")
 
 
 ###################################### PSEUDODEGENERACIES ######################################
@@ -511,14 +526,11 @@ if show_ratio_window:
 
 if show_ratio_slices:
 
-    for label, _, is_ref in spectra:
-
-        if is_ref:
-            continue
+    for label in slice_labels:
 
         # the thesis figure: the same (LaTeX) figure is saved and, with show_figs, shown, so that the sliders can stay on
-        plot_csr_window_slices(windows[label], slice_positions, others=ref_windows, colors=colors, map=ratio_map,
-                               ideal=ideal, latex=True, show=show_figs, path=os.path.join("figs", fig_dir, f"{stems[label]}_ratio_slices.{fig_format}"))
+        plot_csr_window_slices(windows[label] if label else None, slice_positions, others=ref_windows, colors=colors, map=ratio_map, ideal=ideal, latex=True, show=show_figs,
+                               legend_loc=slice_legend, path=os.path.join("figs", fig_dir, f"{stems.get(label, 'refs')}_sliced.{fig_format}"))
 
 
 ###################################### NN SPACINGS ######################################
@@ -732,15 +744,13 @@ if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slide
 
 if show_figs:
 
-    for label, _, is_ref in spectra:
-
-        if is_ref:
-            continue
+    for label in slice_labels:
 
         if show_ratio_slider:
-            plot_csr_window_slider(windows[label], others=ref_windows, title=label, colors=colors, map=ratio_map)
+            plot_csr_window_slider(windows[label] if label else None, others=ref_windows,
+                                   title=label or "GinUE and Poisson (simulated)", colors=colors, map=ratio_map)
 
-        if show_spacing_slider:
+        if show_spacing_slider and label is not None:
             # the same for the unfolded NN spacings, the window dict makes plot_NN_spacings interactive
             plot_NN_spacings(sp_windows[label], bins=30, title=f"{label}\n{sp_note}",
                              others=[(sp_windows[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")]
