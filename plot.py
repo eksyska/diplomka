@@ -6,6 +6,7 @@ from scipy.stats import gaussian_kde
 from scipy import ndimage
 from matplotlib.widgets import Slider
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
+from matplotlib.transforms import Bbox
 
 
 
@@ -336,7 +337,9 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     The slider only works in an interactive backend (script run from a terminal), not in saved figures.
 
     Args:
-        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...)
+        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...), None = only the
+            curves of <r> and -<cos θ> of the spectra of others on the x axis of the first of them (colors those of
+            the others, GinUE, Poisson), no fraction of |z| < mark, no slider and no panels below
         others (list, optional): (window dict, label) of further spectra (e.g. GinUE, Poisson), their curves and
             histograms at the same position are drawn for comparison. The position is the same rank for
             slice_by="rank", otherwise it is scaled by the largest eigenvalue size of each spectrum. Defaults to None
@@ -359,17 +362,20 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     series, c_mark, base, tail = _ratio_colors(colors)
 
     curves =[(window, "data" if others else None)] + list(others or [])
+    top_only = window is None # only the others: just their window curves, the first one gives the x axis
+    if top_only:
+        curves, series = curves[1:], series[1:] # the colors keep their meaning
+        window = curves[0][0]
     scale = [window["key_max"] / w["key_max"] for w, _ in curves] # other spectra on the x axis of the data
     xlabel = {"abs": "|λ|", "real": "|Re λ|", "rank": "rank of |λ|"}[window["slice_by"]]
-    mark = window.get("mark")
+    mark = None if top_only else window.get("mark") # only the curves of <r> and -<cos θ> without the data
 
     # 12 columns, so that the top row can hold 2 or 3 curves above the 4 panels
-    fig = plt.figure(figsize=(15, 8))
-    gs = fig.add_gridspec(2, 12, height_ratios=[1, 1.3])
+    fig = plt.figure(figsize=(15, 3.8 if top_only else 8))
+    gs = fig.add_gridspec(1 if top_only else 2, 12, height_ratios=[1] if top_only else [1, 1.3])
     n_top = 2 if mark is None else 3
     ax_top = [fig.add_subplot(gs[0, i * 12 // n_top:(i + 1) * 12 // n_top]) for i in range(n_top)]
     ax_r, ax_c = ax_top[:2]
-    ax_z, ax_abs, ax_arg, ax_sp = [fig.add_subplot(gs[1, 3 * i:3 * (i + 1)]) for i in range(4)]
 
     for a, key, ylabel, ref_idx in [(ax_r, "mean_abs", "<r>", 0), (ax_c, "mean_cos", "-<cos θ>", 1)]:
 
@@ -394,6 +400,16 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
         ax_m.set_xlabel(f"window center {xlabel}")
         ax_m.set_ylabel(f"fraction of |z| < {mark:g}")
         ax_m.legend(fontsize=7)
+
+    if top_only: # the curves are the whole figure, there is nothing for a slider to move
+        if title is not None:
+            fig.suptitle(title, fontsize=9)
+        plt.tight_layout()
+        if show:
+            plt.show()
+        return fig
+
+    ax_z, ax_abs, ax_arg, ax_sp = [fig.add_subplot(gs[1, 3 * i:3 * (i + 1)]) for i in range(4)]
 
     # all artists below are created once, moving the slider only replaces their data (redrawing them is slow)
 
@@ -609,21 +625,26 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
 
 
 def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color",
-                           ideal=None, latex=False, path=None, show=True):
+                           ideal=None, latex=False, path=None, show=True, legend_loc="lower left"):
     """Static version of plot_csr_window_slider for the thesis: the window curves on top with a vertical line at every
-    chosen position, below them in one row per position the complex spacing ratios of that window in the complex
-    plane, the |z| and arg(z) histograms
+    chosen position, below them in one row per position the complex spacing ratios of that window in the complex plane,
+    the |z| and arg(z) histograms, and at the bottom right (as wide as the right curve, next to the colorbar of the maps)
+    the spectrum of the data with the eigenvalues of every slice highlighted
 
-    The rows are lettered (a), (b), ... as the lines. The maps share one color scale (as in the slider, one colorbar
+    The rows are lettered (a), (b), ... as the lines and the slices in the spectrum. In the spectrum the slices are in
+    the color of the data, the points as large as those of the rest of the spectrum (gray), and unlike the slider the
+    eigenvalues with |z| < window["mark"] are not marked. The maps share one color scale (as in the slider, one colorbar
     below them; the points of map="scatter" have none) and the histograms share the axes, so that the slices can be
-    compared directly. A table of the slices is printed.
+    compared directly. The panels have the same size for any number of slices, the figure grows by one row per slice.
+    A table of the slices is printed.
 
     Args:
-        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...)
+        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...), None = only the
+            window curves of the spectra of others, no slices and no spectrum (as in plot_csr_window_slider)
         positions (list): window centers of the slices, in the units of window["center"] (|λ|, |Re λ| or the rank,
-            by slice_by). Every position is moved to the nearest window center, so the slice is a window of the
-            slider; positions outside the spectrum and windows with fewer than min_count ratios (np.nan
-            statistics) are skipped with a warning
+            by slice_by), not used without window. Every position is moved to the nearest window center, so the
+            slice is a window of the slider; positions outside the spectrum and windows with fewer than min_count
+            ratios (np.nan statistics) are skipped with a warning
         others (list, optional): (window dict, label) of further spectra (e.g. GinUE, Poisson), their curves and
             histograms are drawn for comparison as in the slider. Defaults to None
         bins (int, optional): # of histogram bins. Defaults to 40
@@ -640,6 +661,8 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
         path (str, optional): the figure is saved there, in the format of its extension (300 dpi for the raster
             parts). Defaults to None
         show (bool, optional): Defaults to True
+        legend_loc (str, optional): position of the legend in the <r> panel (matplotlib loc, e.g. "lower left" or
+            "lower right"); without window it is always "best". Defaults to "lower left"
 
     Returns:
         matplotlib.figure.Figure: closed if it was only saved (path given and show False)
@@ -648,13 +671,17 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
     series, _, base, tail = _ratio_colors(colors)
 
     curves = [(window, "data" if others else None)] + list(others or [])
+    top_only = window is None # only the others: just their window curves, the first one gives the x axis
+    if top_only:
+        curves, series = curves[1:], series[1:] # the colors keep their meaning
+        window = curves[0][0]
     scale = [window["key_max"] / w["key_max"] for w, _ in curves] # other spectra on the x axis of the data
     xlabel = {"abs": r"$|\lambda|$", "real": r"$|\mathrm{Re}\,\lambda|$", "rank": r"rank of $|\lambda|$"}[window["slice_by"]]
     center, step = window["center"], window["step"]
 
     # nearest windows of the slider
     idx = []
-    for p in positions:
+    for p in [] if top_only else positions:
         i = int(np.argmin(np.abs(center - p)))
         if abs(center[i] - p) > step / 2 * (1 + 1e-9): # inside the spectrum the nearest center is closer than that
             print(f"Warning: slice position {p:g} is outside the spectrum, window centers span [{center[0]:.4g}, {center[-1]:.4g}], skipped")
@@ -665,23 +692,36 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
         else:
             idx.append(i)
 
-    if not idx:
+    if not idx and not top_only:
         raise ValueError("no slice position inside the spectrum with enough ratios")
 
     n_row = len(idx)
     letters = [chr(ord("a") + k) for k in range(n_row)]
 
-    print(f"\nratio slices: window width {window['width']:.4g}")
-    print(f"{'':<4} {'position':>10} {'window ' + window['slice_by']:>24} {'n':>7} {'<r>':>8} {'-<cos th>':>10}")
+    if not top_only:
+        print(f"\nratio slices: window width {window['width']:.4g}")
+        print(f"{'':<4} {'position':>10} {'window ' + window['slice_by']:>24} {'n':>7} {'<r>':>8} {'-<cos th>':>10}")
 
     with plt.rc_context(LATEX_RC if latex else {}):
 
-        # the height grows with the # of slices, the last row of the bottom part holds the colorbar of the maps
-        n_bar = 1 if map == "color" else 0
-        fig = plt.figure(figsize=(7, 2.3 + 1.8 * n_row), constrained_layout=True)
-        outer = fig.add_gridspec(2, 1, height_ratios=[2, 1.8 * n_row])
+        # below the rows of the slices the colorbar of the maps on the left and the spectrum under the histograms, from the
+        # row of the colorbar down by h_sp rows of the slices more. The panels are as large whatever the # of slices (as
+        # with two): the curves top_h high, the rows row_h (inches, the maps are square), so the figure grows by one row
+        # per slice; h_top and h_bottom (the two parts with their labels) are only guesses, corrected after drawing
+        top_h, row_h, h_sp = 1.48, 1.11, 0.7
+        h_top, h_bottom = 2.3, 0 if top_only else 1.8 * (n_row + h_sp)
+        fig = plt.figure(figsize=(7, h_top + h_bottom), constrained_layout=True)
+        outer = fig.add_gridspec(1 if top_only else 2, 1, height_ratios=[h_top] if top_only else [h_top, h_bottom])
         top = outer[0].subgridspec(1, 2)
-        bottom = outer[1].subgridspec(n_row + n_bar, 3, width_ratios=[1, 1.2, 1.2], height_ratios=[1] * n_row + [0.07] * n_bar)
+        if not top_only:
+            bottom = outer[1].subgridspec(n_row + 2, 3, width_ratios=[1, 1.2, 1.2], height_ratios=[1] * n_row + [0.07, h_sp])
+
+            # the whole spectrum of the data in gray, the eigenvalues of the slices are drawn over it in the row loop
+            ev = window["evals"]
+            ax_sp = fig.add_subplot(bottom[n_row:, 1:])
+            ax_sp.plot(ev.real, ev.imag, ".", ms=1, mew=0, color="lightgray", rasterized=True)
+            ax_sp.set_xlabel(r"$\mathrm{Re}\,\lambda$")
+            ax_sp.set_ylabel(r"$\mathrm{Im}\,\lambda$")
 
         # window curves, the line of every slice in both
         ax_top = [fig.add_subplot(top[0, c]) for c in range(2)]
@@ -702,7 +742,15 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             a.set_xlabel(f"window center {xlabel}")
             a.set_ylabel(ylabel)
 
-        ax_top[0].legend(fontsize=6.5, loc="lower left", framealpha=1) # opaque, the lines of the slices do not show through
+        if not top_only:
+            # the spectrum as wide as a curve, under the right one: the layout gives it the cell under both histograms (its
+            # height and the room for its labels), at drawing it is narrowed to the x extent of the right curve
+            ax_sp.set_axes_locator(lambda ax, renderer: Bbox.from_extents(
+                ax_top[1].get_position(original=True).x0, ax.get_position(original=True).y0,
+                ax_top[1].get_position(original=True).x1, ax.get_position(original=True).y1))
+
+        # opaque, the lines of the slices do not show through; without them anywhere off the curves
+        ax_top[0].legend(fontsize=6.5, loc="best" if top_only else legend_loc, framealpha=1)
 
         # one row per slice: the map, the |z| histogram, the arg(z) histogram
         ax_abs0 = ax_arg0 = image = None
@@ -710,11 +758,15 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
 
             pos = center[i]
             interval = f"[{pos - window['width'] / 2:.3g}, {pos + window['width'] / 2:.3g}]"
-            sel = []
-            for (w, _), s in zip(curves, scale):
-                lo, hi = _window_range(w, s, pos)
-                sel.append(w["z"][lo:hi])
+            ranges = [_window_range(w, s, pos) for (w, _), s in zip(curves, scale)]
+            sel = [w["z"][lo:hi] for (w, _), (lo, hi) in zip(curves, ranges)]
             z = sel[0]
+
+            # the eigenvalues of the slice in the spectrum, as large as the gray ones, the letter above them
+            lo, hi = ranges[0]
+            ax_sp.plot(ev.real[lo:hi], ev.imag[lo:hi], ".", ms=1, mew=0, color=series[0], rasterized=True)
+            ax_sp.text(ev.real[lo:hi].mean(), 1, f"({letter})", transform=ax_sp.get_xaxis_transform(),
+                       ha="center", va="bottom", fontsize=8)
 
             print(f"({letter}) {pos:>10.4g} {interval:>24} "
                   f"{len(z):>7} {np.abs(z).mean():>8.4f} {-np.cos(np.angle(z)).mean():>10.4f}")
@@ -726,8 +778,20 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             if k == 0:
                 ax_abs0, ax_arg0, image = a_abs, a_arg, im # all maps have the same scale, one colorbar
 
-        if map == "color":
+        if image is not None: # map="color"
             _density_colorbar(fig, image, cax=fig.add_subplot(bottom[n_row, 0]), orientation="horizontal")
+
+        if not top_only:
+            # the layout keeps margins of fixed size for the labels and shares the rest out by the height ratios: drawn,
+            # each part gets what its panels lack (the bottom one for all its rows, the colorbar and the spectrum grow
+            # with them); the two parts move each other slightly, the second pass corrects that
+            for _ in range(2):
+                fig.draw_without_rendering()
+                inch = fig.get_figheight()
+                h_top += top_h - ax_top[0].get_position().height * inch
+                h_bottom += sum(bottom.get_height_ratios()) * (row_h - ax_abs0.get_position().height * inch)
+                outer.set_height_ratios([h_top, h_bottom])
+                fig.set_figheight(h_top + h_bottom)
 
         if path is not None:
             fig.savefig(path, dpi=300, bbox_inches="tight")
