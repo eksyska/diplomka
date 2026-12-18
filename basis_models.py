@@ -177,40 +177,6 @@ def build_fixed_N_basis(L, n, n_local_max=None):
     return basis
 
 
-def build_sym_L_basis_fixed_N(bases_by_N, N_pairs=None):
-    """Builds translation-symmetric (no parity) Liouville basis for only given N.
-
-    Args:
-        bases_by_N (dict): n -> fixed-N Fock basis (list of tuples)
-        N_pairs (iterable of (N_i, N_j)): pairs to build. Defaults to None (all pairs in bases_by_N).
-
-    Returns:
-        list of SymStateL, ket from the N_i basis and bra from the N_j basis
-    """
-
-    bases_by_N = {n: b for n, b in bases_by_N.items() if len(b) > 0}
-    if not bases_by_N:
-        return []
-
-    L = len(next(iter(bases_by_N.values()))[0]) # read L from the first Fock state of the first basis
-    t_bases = {n: build_translation_basis(b) for n, b in bases_by_N.items()}
-
-    if N_pairs is None or len(N_pairs) == 0:
-        pairs = [(a, b) for a in t_bases for b in t_bases]
-    else:
-        pairs = [(int(a), int(b)) for a, b in N_pairs if int(a) in t_bases and int(b) in t_bases]
-
-    sym_statesL = []
-
-    for a, b in pairs:
-        for ket in t_bases[a]:
-            for bra in t_bases[b]:
-                kappa = (ket.k - bra.k) % L
-                sym_statesL.append(SymStateL((StateL(ket, bra),), (1,), kappa, pi=None))
-                
-    return sym_statesL
-
-
 def build_ket_orbits(fock_basis):
     """Find all translation orbits of single Fock states.
  
@@ -275,29 +241,52 @@ def build_translation_basis(fock_basis):
     return basis
 
 
-def build_sym_L_basis(fock_basis, use_parity=True):
+def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
     """Builds translation and parity invariant basis in Lioville space
 
+    The parity maps κ -> -κ, so only the sectors κ = 0 (and κ = L/2 for even L) get parity states (pi = ±1),
+    the states of the other sectors are plain translation states (pi = None). Inside a sector the parity states
+    are a unitary change of the translation basis: the sector gives the same eigenvalues with any rates,
+    it splits into two independent blocks π = ±1 only where the parity is a symmetry.
+
     Args:
-        fock_basis (list of tuples): Fock basis states
+        fock_basis (list of tuples or dict): Fock basis states, or n -> fixed-N Fock basis (strong N symmetry,
+            BoseHubbard.build_basis_by_N): the ket is then taken from the N_i basis and the bra from the N_j basis
         use_parity (bool): Basis will be parity symmetric. Defaults to True
+        N_pairs (iterable of (N_i, N_j), optional): pairs to build if fock_basis is a dict. Defaults to None
+            (all pairs of the dict)
 
     Returns:
         list of SymStateL: translation and parity invariant basis states in Lioville space
     """
 
-    L = len(fock_basis[0])
-    t_basis = build_translation_basis(fock_basis)
+    # translation bases of the kets and the bras: n -> basis, pairs (n of the ket, n of the bra)
+    if isinstance(fock_basis, dict):
+        t_bases = {n: build_translation_basis(b) for n, b in fock_basis.items() if len(b) > 0}
+        if N_pairs is None or len(N_pairs) == 0:
+            pairs = [(a, b) for a in t_bases for b in t_bases]
+        else:
+            pairs = [(int(a), int(b)) for a, b in N_pairs if int(a) in t_bases and int(b) in t_bases]
+    else:
+        t_bases = {None: build_translation_basis(fock_basis)}
+        pairs = [(None, None)]
+
+    if not t_bases:
+        return []
+
+    L = len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
 
     if not use_parity:
         # no parity handling -> returns here, else continues with building parity symmetric Lioville basis
         return [
             SymStateL((StateL(ket, bra),), (1,), (ket.k - bra.k) % L, pi=None)
-            for ket in t_basis
-            for bra in t_basis
+            for a, b in pairs
+            for ket in t_bases[a]
+            for bra in t_bases[b]
         ]
 
-    t_lookup = {_key(ts): ts for ts in t_basis}
+    # the parity keeps the number of bosons, the partner of a state is in the same basis
+    t_lookup = {_key(ts): ts for t_basis in t_bases.values() for ts in t_basis}
 
     def parity_partner(sym_state):
         """Find the parity partner in translation invariant basis
@@ -324,54 +313,55 @@ def build_sym_L_basis(fock_basis, use_parity=True):
         return partner, phase
 
     sym_statesL = []
-    seen = set() 
+    seen = set()
+    special_kappa = {0, L // 2} if L % 2 == 0 else {0} # kappa != 0 and kappa != L/2 (if L even)
 
-    for ket in t_basis:
+    for a, b in pairs:
 
-        ket_key = _key(ket)
+        for ket in t_bases[a]:
 
-        for bra in t_basis:
+            ket_key = _key(ket)
 
-            bra_key = _key(bra)
-            pair_key = (ket_key, bra_key)
-            if pair_key in seen:
-                continue
+            for bra in t_bases[b]:
 
-            kappa = (ket.k - bra.k) % L
-            s_l = StateL(ket, bra)
+                bra_key = _key(bra)
+                pair_key = (ket_key, bra_key)
+                if pair_key in seen:
+                    continue
 
-            special_kappa = {0, L // 2} if L % 2 == 0 else {0} # kappa != 0 and kappa != L/2 (if L even)
+                kappa = (ket.k - bra.k) % L
+                s_l = StateL(ket, bra)
 
-            if kappa not in special_kappa:
+                if kappa not in special_kappa:
 
-                sym_statesL.append(SymStateL((s_l,), (1,), kappa, pi=None))
-                seen.add(pair_key)
-                continue
+                    sym_statesL.append(SymStateL((s_l,), (1,), kappa, pi=None))
+                    seen.add(pair_key)
+                    continue
 
-            # kappa == 0 or kappa == L/2 (if L even)
+                # kappa == 0 or kappa == L/2 (if L even)
 
-            # find inverted state among translation symmetric states
-            ket_partner, ket_phase = parity_partner(ket)
-            bra_partner, bra_phase = parity_partner(bra)
-            inv_key = (_key(ket_partner), _key(bra_partner))
-            total_phase = ket_phase * np.conj(bra_phase)
+                # find inverted state among translation symmetric states
+                ket_partner, ket_phase = parity_partner(ket)
+                bra_partner, bra_phase = parity_partner(bra)
+                inv_key = (_key(ket_partner), _key(bra_partner))
+                total_phase = ket_phase * np.conj(bra_phase)
 
-            if inv_key == pair_key:
-                # parity maps the state on itself
+                if inv_key == pair_key:
+                    # parity maps the state on itself
 
-                p = 1 if total_phase.real > 0 else -1
-                sym_statesL.append(SymStateL((s_l,), (1,), kappa, pi=p))
-                seen.add(pair_key)
+                    p = 1 if total_phase.real > 0 else -1
+                    sym_statesL.append(SymStateL((s_l,), (1,), kappa, pi=p))
+                    seen.add(pair_key)
 
-            else:
-                # parity maps the state on a different translation state
+                else:
+                    # parity maps the state on a different translation state
 
-                inv = StateL(ket_partner, bra_partner)
-                for p in (-1, 1):
-                    coeffs = [1/np.sqrt(2), p * total_phase / np.sqrt(2)]
-                    sym_statesL.append(SymStateL([s_l, inv], coeffs, kappa, pi=p))
-                seen.add(pair_key)
-                seen.add(inv_key)
+                    inv = StateL(ket_partner, bra_partner)
+                    for p in (-1, 1):
+                        coeffs = [1/np.sqrt(2), p * total_phase / np.sqrt(2)]
+                        sym_statesL.append(SymStateL([s_l, inv], coeffs, kappa, pi=p))
+                    seen.add(pair_key)
+                    seen.add(inv_key)
 
     return sym_statesL
 

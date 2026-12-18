@@ -156,8 +156,15 @@ class BoseHubbard:
 
         config = self.config
 
+        # The reflection parity (site i -> L-1-i) is a symmetry of the Hamiltonian, of the on-site jumps and of the bond
+        # phase locking (its jump operator only changes sign). It exchanges the directed circulations plus and minus,
+        # so it is a symmetry also of a config without it (has_parity) if γ+ = γ- (e.g. both zero). Then the sectors
+        # κ = 0 (and κ = L/2) split into π = ±1: a block left whole would hold two independent spectra.
+        gamma = [0 if i in config.zero_gamma_idx else g for i, g in enumerate(self.gamma)]
+        parity = config.has_parity or gamma[3] == gamma[4]
+
         if config.N_strong:
-            return self._build_L_blocks_fixed_N(fock_basis, sym_basis_L)
+            return self._build_L_blocks_fixed_N(fock_basis, sym_basis_L, parity=parity)
 
         def given(x):
             return x is not None and len(x) > 0
@@ -165,7 +172,7 @@ class BoseHubbard:
         kappa_list = self.kappa_list if given(self.kappa_list) else np.arange(self.L)
         kappa_set = set(kappa_list)
 
-        if config.has_parity:
+        if parity:
             pi_set = set(self.pi_list) if given(self.pi_list) else None
         else:
             pi_set = None
@@ -201,7 +208,7 @@ class BoseHubbard:
             elif config.N_strong:
                 key.extend((ss_L.N_i, ss_L.N_j))
             key.append(ss_L.kappa)
-            if config.has_parity:
+            if parity:
                 key.append(ss_L.pi)
 
             sectors.setdefault(tuple(key), []).append(ss_L)
@@ -287,10 +294,12 @@ class BoseHubbard:
             Liouville symmetry basis matching the chosen mode
         """
 
+        # always with the parity states: they only rotate the basis inside the sectors κ = 0 (and κ = L/2), so one basis
+        # serves all rates, build_L_blocks splits these sectors by π where the parity is a symmetry
         if self.config.N_strong:
-            return build_sym_L_basis_fixed_N(fock_basis, self.N_pairs)
-        
-        return build_sym_L_basis(fock_basis, use_parity=self.config.has_parity)
+            return build_sym_L_basis(fock_basis, N_pairs=self.N_pairs)
+
+        return build_sym_L_basis(fock_basis)
 
 
     def build_H_fixed_N(self, basis, state_to_idx=None):
@@ -363,8 +372,9 @@ class BoseHubbard:
         return jump_ops
 
 
-    def _build_L_blocks_fixed_N(self, bases_by_N, sym_basis_L):
-        """Builds sector Liouvillians for (N_i, N_j, kappa)"""
+    def _build_L_blocks_fixed_N(self, bases_by_N, sym_basis_L, parity=False):
+        """Builds sector Liouvillians for (N_i, N_j, kappa), with parity=True for (N_i, N_j, kappa, pi)
+        (pi = None in the sectors the parity does not split, see build_L_blocks)"""
 
         config = self.config
 
@@ -381,7 +391,8 @@ class BoseHubbard:
                 continue
             if N_pair_set is not None and (ss_L.N_i, ss_L.N_j) not in N_pair_set:
                 continue
-            sectors.setdefault((ss_L.N_i, ss_L.N_j, ss_L.kappa), []).append(ss_L)
+            key = (ss_L.N_i, ss_L.N_j, ss_L.kappa) + ((ss_L.pi,) if parity else ())
+            sectors.setdefault(key, []).append(ss_L)
 
         # operators and index maps, once per N
         cache = {}
