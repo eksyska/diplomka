@@ -4,7 +4,6 @@ from scipy.spatial import cKDTree
 from scipy import stats, spatial, special
 
 from math_funcs import *
-from math_funcs import _ALL
 from models import *
 from outputs import *
 

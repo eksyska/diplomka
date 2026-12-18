@@ -1,6 +1,5 @@
 import numpy as np
 import scipy.sparse as sp
-import qutip as qt
 import itertools
 
 from math_funcs import *

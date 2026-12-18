@@ -36,12 +36,6 @@ class BoseHubbard:
         self.pi_list = pi_list
 
 
-    def build_basis(self, fixed_N=False):
-        """Builds the Fock basis. Uses self.n_cut as the total-boson cutoff and self.n_local_max as the per-site cutoff.
-        """
-
-        return build_bose_basis(self.L, self.N, self.n_cut, fixed_N=fixed_N, n_local_max=self.n_local_max)
-
     def build_H(self, fock_basis):
         """Builds Bose-Hubbard Hamiltonian in Fock basis
 
@@ -181,10 +175,6 @@ class BoseHubbard:
             M_list = self.M_list if given(self.M_list) else np.arange(-self.n_cut, self.n_cut + 1)
             M_set = set(M_list)
 
-        N_pair_set = None
-        if config.N_strong and given(self.N_pairs):
-            N_pair_set = {(int(a), int(b)) for a, b in self.N_pairs}
-
         sectors = {}
 
         # select wanted sectors
@@ -199,14 +189,9 @@ class BoseHubbard:
             if config.N_weak and ss_L.M not in M_set:
                 continue
 
-            if N_pair_set is not None and (ss_L.N_i, ss_L.N_j) not in N_pair_set:
-                continue
-
             key = []
             if config.N_weak:
                 key.append(ss_L.M)
-            elif config.N_strong:
-                key.extend((ss_L.N_i, ss_L.N_j))
             key.append(ss_L.kappa)
             if parity:
                 key.append(ss_L.pi)
