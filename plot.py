@@ -901,7 +901,8 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
     return fig
 
 
-def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, label="data", title=None, show=True):
+def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, label="data", title=None, show=True,
+                     cumulative=True, positions=None, colors="mycolor", latex=False, path=None):
     """Plots the distribution of unfolded nearest neighbour spacings of complex eigenvalues: the histogram P(s)
     with the reference distributions, and the cumulative distribution N(s) in log-log scale, where the level
     repulsion is the slope at small s (Poisson ~ s^2, GinUE ~ s^4) and pseudodegeneracies are an excess above
@@ -914,21 +915,40 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
     distance (both tell Poisson from GinUE) against the window center, next to them the eigenvalues of the window
     highlighted in the spectrum. The slider only works in an interactive backend, not in saved figures.
 
+    Histogram-only version, to be compared with the static ratio figures (plot_csr_total, plot_csr_window_slices):
+    with cumulative=False only the histogram of s_norm and the reference curves, in the style of the ratio histograms
+    (filled with the opacity of the ratio histograms, the references black as their ideal lines); with a window dict and
+    positions one such panel per window in a row, the spacings of every window normalized to unit mean within it, the
+    panels titled by the window as the rows of plot_csr_window_slices, and a table of the windows is printed. Neither
+    has the cumulative distribution, the slider or the spectra of others.
+
     Args:
         s_norm (float array or dict): unfolded spacings with unit mean (see normalized_nn_spacings), or a window dict
-            for the interactive version
+            for the interactive version or the row of windows
         funcs (list, optional): (function, label) of the reference distributions P(s). Defaults to None (GinUE and 2D Poisson)
         bins (int, optional): # of histogram bins. Defaults to 50.
         range (tuple, optional): histogram range. Defaults to (0, 3).
         others (list, optional): (spacings, label) of further spectra drawn as outlines (e.g. simulated GinUE and
             Poisson spectra through the same unfolding), window dicts if s_norm is one: their window is at the same
-            rank for slice_by="rank", otherwise at the position scaled by the largest eigenvalue size. Defaults to None
+            rank for slice_by="rank", otherwise at the position scaled by the largest eigenvalue size; not in the
+            histogram-only version. Defaults to None
         label (str, optional): legend label of s_norm, used only with others. Defaults to "data"
         title (str, optional): figure title. Defaults to None
         show (bool, optional): Defaults to True
+        cumulative (bool, optional): False = the histogram-only version (with spacings, a window dict needs positions).
+            Defaults to True
+        positions (list, optional): with a window dict, the centers of the windows of the histogram-only row (in the
+            units of s_norm["center"], used as they are, each window s_norm["width"] wide). Defaults to None (slider)
+        colors (str, optional): colours of the histogram-only version, "mycolor" (the colours defined in thesis.tex) or
+            "default" (matplotlib colours), see _ratio_colors. Defaults to "mycolor"
+        latex (bool, optional): histogram-only version: all labels in the LaTeX font of the thesis (LATEX_RC, needs LaTeX).
+            Defaults to False
+        path (str, optional): histogram-only version: the figure is saved there, in the format of its extension.
+            Defaults to None
 
     Returns:
-        matplotlib.figure.Figure: the slider is kept as fig.slider, it stops responding once it is garbage collected
+        matplotlib.figure.Figure: the slider is kept as fig.slider, it stops responding once it is garbage collected;
+            the histogram-only one is closed if it was only saved (path given and show False)
     """
 
     windowed = isinstance(s_norm, dict)
@@ -937,6 +957,60 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
 
     if funcs is None:
         funcs = [(p_ginUE, "GinUE"), (poisson2d, "Poisson")]
+
+    if positions is not None or not (cumulative or windowed):
+
+        # the panels: (spacings with unit mean, title)
+        if positions is None:
+            panels = [(np.asarray(s_norm), None)]
+        else:
+            xlabel = {"abs": r"$|\lambda|$", "real": r"$|\mathrm{Re}\,\lambda|$", "rank": r"rank of $|\lambda|$"}[s_norm["slice_by"]]
+            print(f"\nspacing slices: window width {s_norm['width']:.4g}")
+            print(f"{'':<4} {'window ' + s_norm['slice_by']:>24} {'n':>7} {'<s^2>':>8} {'<d sqrt(rho)>':>14}")
+            panels = []
+            for k, pos in enumerate(positions):
+                letter = chr(ord("a") + k)
+                interval = f"[{pos - s_norm['width'] / 2:.3g}, {pos + s_norm['width'] / 2:.3g}]"
+                lo, hi = _window_range(s_norm, 1, pos)
+                d = s_norm["z"][lo:hi]
+                s = d / d.mean() if hi > lo else d
+                print(f"({letter}) {interval:>24} {len(d):>7} {np.mean(s**2):>8.4f} {np.mean(d):>14.4f}")
+                panels.append((s, f"({letter}) {xlabel} $\\in$ {interval}"))
+
+        series = _ratio_colors(colors)[0]
+        edges = np.linspace(range[0], range[1], bins + 1)
+        x = np.linspace(range[0], range[1], 400)
+
+        with plt.rc_context(LATEX_RC if latex else {}):
+
+            fig, ax = plt.subplots(1, len(panels), figsize=(0.4 + 2.4 * len(panels), 1.9), sharey=True, squeeze=False,
+                                   constrained_layout=True)
+
+            for a, (s, name) in zip(ax[0], panels):
+                # normalized by all spacings, not only by those inside range
+                a.stairs(np.histogram(s, bins=edges)[0] / (max(len(s), 1) * (edges[1] - edges[0])), edges,
+                         color=series[0], fill=True, alpha=0.6)
+                for (f, ref), ls in zip(funcs, ["--", ":", "-."]):
+                    a.plot(x, f(x), color="k", ls=ls, lw=1, alpha=0.6, label=ref)
+                a.set_xlim(range)
+                a.set_xlabel(r"$s$")
+                if name is not None:
+                    a.set_title(name, fontsize=8)
+
+            ax[0, 0].set_ylabel(r"$P(s)$")
+            ax[0, 0].legend(fontsize=6.5, loc="upper right")
+            if title is not None:
+                fig.suptitle(title, fontsize=9)
+
+            if path is not None:
+                fig.savefig(path, dpi=300, bbox_inches="tight")
+
+            if show:
+                plt.show()
+            elif path is not None:
+                plt.close(fig)
+
+        return fig
 
     if windowed:
         fig = plt.figure(figsize=(15, 8))

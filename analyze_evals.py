@@ -44,8 +44,7 @@ for every figure) and PARAMETERS (of the statistics).
     "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 2.0, 0.0, 0.3).npz",
 """
 evals_files = [
-    "data/evals/circulation_L3_N22_ncut22_J1_U-15_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
-    "data/evals/circulation_L3_N22_ncut22_J1_U-20_f0.7_det1_gamma(0.0, 0.0, 0.0, 1.0, 0.0, 0.3).npz",
+    "data/evals/circulation_L3_N22_ncut22_J1_U-5_f0.7_det1_gamma(0.0, 0.0, 0.0, 3.5, 0.0, 0.3).npz",
 ]
 
 kappas = None # translation sectors κ of the files to use, e.g. [0, 1] (None = all stored sectors); every sector is a block,
@@ -65,19 +64,21 @@ show_ratio_total = False     # static: the ratios of the whole spectrum (the cla
                              # to figs/fig_dir, also shown with show_figs
 show_ratio_slider = False     # interactive: the ratios of the window at the slider position; without a data file
                              # (evals_files empty) only the window curves of the references (with compare_refs), no slider
-show_ratio_slices = True     # static: the window curves, the ratios of the windows at slice_positions below them and the
+show_ratio_slices = False     # static: the window curves, the ratios of the windows at slice_positions below them and the
                              # spectrum with the windows highlighted at the bottom right, the thesis figure (LaTeX fonts,
                              # needs LaTeX): always saved to figs/fig_dir, also shown with show_figs;
                              # without a data file only the window curves of the references (refs_sliced.pdf)
 
-slice_positions = [60] # window centers of the ratio slices (show_ratio_slices), in the units of slice_by
+slice_positions = [9,15] # window centers of the ratio slices (show_ratio_slices) and of the spacing slices (show_spacing_slices),
+                          # in the units of slice_by
 slice_legend = "lower left" # legend of the <r> panel of the ratio slices: "lower left" or "lower right" (off the curves)
 
 fig_dir = "evals_analysis"
 fig_format = "pdf" # format of the saved figures: "pdf" (vector, for the thesis) or "png"; the files of a data file are named
                    # after its parameters, e.g. U-10gp1.0gm0.0.pdf for the ratio total, U-10gp1.0gm0.0_sliced.pdf
                    # (U, gamma_circ_p, gamma_circ_m)
-colors = "mycolor" # colours of the ratio slider (density map, histograms, curves): "default" or "mycolor" (as in thesis.tex)
+colors = "mycolor" # colours of the ratio figures (density map, histograms, curves) and of the spacing total and slices:
+                   # "default" or "mycolor" (as in thesis.tex)
 ratio_map = "color" # complex plane of the ratio figures (total, slices, slider): "color" (density map relative to Poisson, smoothed
                     # by a Gaussian) or "scatter" (just the ratios as points, no smoothing and no colorbar)
 ratio_ideal = True # ratio total and slices: black lines of the ideal (large N) GinUE (dashed) and Poisson (dotted) distributions
@@ -88,9 +89,12 @@ ratio_ideal = True # ratio total and slices: black lines of the ideal (large N) 
 show_ratio_window = False    # <r> and -<cos θ> of the sliding window against the window position
 show_pseudo = False          # pseudodegeneracies: the marked pairs in the spectrum, their map and histograms
 
-# unfolded NN spacings (with all four off they are not computed and their table is not printed)
+# unfolded NN spacings (with all five off they are not computed and their table is not printed)
 show_spacing_slider = False  # interactive: P(s) of the window at the slider position
-show_spacings = False        # P(s) of the whole spectrum
+show_spacings = True        # P(s) of the whole spectrum, only the histogram and the GinUE and Poisson curves in the style of
+                             # the ratio histograms: always saved to figs/fig_dir, also shown with show_figs
+show_spacing_slices = False  # P(s) of the windows of the ratio slices (the same eigenvalues), one panel per slice in a row,
+                             # in the style of show_spacings: always saved to figs/fig_dir, also shown with show_figs
 show_unfolding = False       # how far the unfolding can be trusted: density, map of the mean NN distance, kernel width scan
                              # and Poisson surrogate (the last two only for this figure, ~1 min per file of 64 000 eigenvalues)
 show_unfolding_check = False # GinUE and Poisson references through the unfolding, one figure each (only with compare_refs)
@@ -144,7 +148,7 @@ ideal_bulk = 0.7
 
 ############################################################
 
-if not show_figs or show_ratio_slices or show_ratio_total:
+if not show_figs or show_ratio_slices or show_ratio_total or show_spacings or show_spacing_slices:
     os.makedirs(os.path.join("figs", fig_dir), exist_ok=True)
 
 
@@ -537,7 +541,7 @@ if show_ratio_slices:
 
 # distribution of the NN distances in units of the local mean level distance (unfolding by the smooth density,
 # see normalized_nn_spacings), an independent check of the ratios, which need no unfolding
-if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slider:
+if show_spacings or show_spacing_slices or show_unfolding or show_unfolding_check or show_spacing_slider:
 
     # the scan over the kernel width is only shown in the unfolding figure
     widths = sorted(set(scan_smooth or ()) | {n_smooth}) if show_unfolding else [n_smooth]
@@ -665,13 +669,31 @@ if show_spacings or show_unfolding or show_unfolding_check or show_spacing_slide
             continue
 
         if show_spacings:
+            # only the histogram and the reference curves, as the ratio total (the two-panel version with the cumulative
+            # distribution and the simulated references: plot_NN_spacings(kept[label], others=...) without cumulative=False)
+            plot_NN_spacings(kept[label], cumulative=False, colors=colors, latex=True, show=show_figs,
+                             path=os.path.join("figs", fig_dir, f"{stems[label]}_spacings.{fig_format}"))
 
-            fig = plot_NN_spacings(kept[label], show=show_figs, title=f"{label}\n{sp_note}",
-                                   others=[(kept[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")] if compare_refs else None)
+        if show_spacing_slices:
+            # the windows of the ratio slices: the positions moved to the nearest window center of the ratios and skipped as
+            # there, windows as wide, so that both figures show the same eigenvalues (with slice_by = "rank" only nearly,
+            # the ranks count other eigenvalues: fewer have a spacing)
+            w = windows[label]
+            centers = []
+            for p in slice_positions:
+                i = int(np.argmin(np.abs(w["center"] - p)))
+                if abs(w["center"][i] - p) <= w["step"] / 2 * (1 + 1e-9) and not np.isnan(w["mean_abs"][i]) \
+                        and w["center"][i] not in centers:
+                    centers.append(w["center"][i])
+                else:
+                    print(f"Warning: spacing slices: position {p:g} skipped, as in the ratio slices")
 
-            if not show_figs:
-                fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_spacings.{fig_format}"), dpi=300)
-                plt.close("all")
+            r = spacings[label][n_smooth]
+            keep = r["flag"] == 0
+            if centers:
+                plot_NN_spacings(window_csr(r["s"][keep] * r["raw"], r["lam"][keep], w["width"], slice_by=slice_by),
+                                 positions=centers, colors=colors, latex=True, show=show_figs,
+                                 path=os.path.join("figs", fig_dir, f"{stems[label]}_spacings_sliced.{fig_format}"))
 
         if not show_unfolding:
             continue
