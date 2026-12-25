@@ -179,66 +179,6 @@ def plot_complex_ratios_slices(z, slices, show=True, bins=40, map="scatter", sho
     return fig
 
 
-def plot_csr_window(window, show=True, others=None, normalize=False, title=None):
-    """Plots <r> and -<cos θ> of the sliding window statistics against the window center,
-    with horizontal reference lines for GinUE (chaos) and Poisson (regular)
-
-    Args:
-        window (dict): window dict from window_csr / csr_from_evals(..., width=...)
-        others (list, optional): (window dict, label) of further curves drawn into the same axes,
-            the curve of window is then labelled "data". Defaults to None
-        normalize (bool, optional): window center divided by the largest eigenvalue size of each spectrum,
-            for spectra of different scales. Defaults to False
-        title (str, optional): line above the default title. Defaults to None
-
-    For slice_by="rank" a second x axis on top shows the |λ| of window (the data) belonging to each rank.
-    """
-
-    xlabel = {"abs": "|λ|", "real": "|Re λ|", "rank": "rank of |λ|"}[window["slice_by"]]
-    fig, ax = plt.subplots(2, 1, figsize=(7, 5), sharex=True)
-
-    curves = [(window, "data" if others else None)] + list(others or [])
-
-    for a, key, ylabel, ref_idx, c in [(ax[0], "mean_abs", "<r>", 0, "C0"), (ax[1], "mean_cos", "-<cos θ>", 1, "C1")]:
-
-        for i, (w, label) in enumerate(curves):
-            x = w["center"] / w["key_max"] if normalize else w["center"]
-            # a single curve keeps its color per panel, several curves get one color each
-            a.plot(x, w[key], ".-", color=c if len(curves) == 1 else f"C{i}", label=label)
-
-        for (name, ref), ls in zip(CSR_REF.items(), ["--", ":"]):
-            a.axhline(ref[ref_idx], color="gray", ls=ls, lw=1, label=name)
-
-        a.set_ylabel(ylabel)
-        a.legend(fontsize=8)
-
-    ax[0].set_title(("" if title is None else title + "\n") +
-                    f"Sliding window statistics (width {window['width']:g}, step {window['step']:g})",
-                    fontsize=None if title is None else 9)
-    ax[1].set_xlabel(f"window center {xlabel} / max {xlabel}" if normalize else f"window center {xlabel}")
-
-    if window["slice_by"] == "rank":
-        # rank -> |λ| of the data (the rank order is the |λ| order), the curves of the other spectra are read off at the same rank
-        a_sorted = np.abs(window["evals"])
-        q = np.linspace(0, 1, len(a_sorted))
-        top = ax[0].secondary_xaxis("top", functions=(lambda r: np.interp(r, q, a_sorted),
-                                                      lambda v: np.interp(v, a_sorted, q)))
-        top.set_xlabel("|λ| of data" if others else "|λ|", fontsize=8)
-
-        # ticks at evenly spaced ranks, ticks evenly spaced in |λ| would pile up in the sparse tail
-        ticks = np.interp(np.linspace(0, 1, 6), q, a_sorted)
-        ticks[ticks < 1e-9 * a_sorted[-1]] = 0 # steady state, |λ| ~ 1e-13 from rounding
-        top.set_xticks(ticks)
-        top.set_xticklabels([f"{t:.3g}" for t in ticks], fontsize=8)
-
-    plt.tight_layout()
-
-    if show:
-        plt.show()
-
-    return fig
-
-
 def _ratio_colors(colors):
     """Colors of the ratio figures (slider and slices): the series (data, GinUE, Poisson, ...), the marked eigenvalues,
     the base colormap of the density map and the colors it continues with above 2x Poisson"""
@@ -506,7 +446,7 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     # space for the title on top and the slider at the bottom
     plt.tight_layout(rect=(0, 0.05, 1, 0.94))
 
-    # starts at the first window center (the smallest size, or + width/2 with include_start), snaps to the window grid
+    # starts at the first window center (the smallest size), snaps to the window grid
     slider = Slider(fig.add_axes([0.1, 0.015, 0.8, 0.025]), "window center", window["center"][0], window["key"][-1],
                     valinit=np.median(window["key"]), valstep=window["step"])
     slider.on_changed(update)

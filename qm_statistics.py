@@ -44,12 +44,12 @@ def pool_evals(block_evals):
     return np.concatenate(list(block_evals.values()))
 
 
-def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, slice_by="abs", min_count=200, frac=None,
-                   include_start=False, mark=None):
+def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, slice_by="abs", min_count=200,
+                   mark=None):
     """Compute complex spacing ratios separately per block and pool results
 
-    The ratios are always computed on the full block spectrum, the selection by frac and the slicing / windowing
-    are done afterwards according to the size of the eigenvalue each ratio was computed for
+    The ratios are always computed on the full block spectrum, the slicing / windowing is done afterwards
+    according to the size of the eigenvalue each ratio was computed for
 
     Args:
         block_evals (dict): label -> eigenvalues
@@ -61,10 +61,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ|
             (see _SLICE_KEYS). Defaults to "abs"
         min_count (int, optional): required number of ratios in a window, windows with fewer give np.nan. Defaults to 200
-        frac (float, optional): keep only the ratios of the smallest frac (0-1] of eigenvalues by slice_by size
-            (over all blocks together), applied before slicing / windowing. Defaults to None (all ratios)
-        include_start (bool, optional): the first window starts at the smallest eigenvalue size (the steady state)
-            and width="auto" makes it hold min_count ratios too (see window_csr). Defaults to False
         mark (float, optional): the window dict also gets the fraction of ratios with |z| < mark in every window
             (see window_csr). Defaults to None
 
@@ -78,7 +74,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         raise ValueError("give either n_slices or width, not both")
 
     sliced = n_slices is not None or width is not None
-    need_centers = sliced or frac is not None
 
     all_ratios = []
     all_centers = []
@@ -88,13 +83,13 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         if len(evals) < 3:
             continue
 
-        if not need_centers:
+        if not sliced:
             # compute statistics for all evals in a block together
             result = csr_func(evals)
             ratios = (result[0] if isinstance(result, tuple) else result).ravel()
 
         else:
-            # keep the eigenvalue of each ratio for the selection / slicing
+            # keep the eigenvalue of each ratio for the slicing / windowing
             ratios, centers = csr_func(evals, return_centers=True)
             ratios = ratios.ravel()
             all_centers.append(centers.ravel())
@@ -105,15 +100,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         raise ValueError("no blocks with at least 3 eigenvalues")
 
     pooled = np.concatenate(all_ratios)
-
-    if frac is not None:
-        centers = np.concatenate(all_centers)
-        key = _SLICE_KEYS[slice_by][0](centers)
-        cutoff = np.quantile(key, frac)
-        keep = key <= cutoff
-        print(f"keeping ratios of the smallest {frac:.0%} of {_SLICE_KEYS[slice_by][1]} "
-              f"(<= {cutoff:.4g}): {keep.sum()} of {len(pooled)}")
-        pooled, all_centers = pooled[keep], [centers[keep]]
 
     if not sliced:
 
@@ -129,8 +115,7 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         print_csr_slices(pooled, slices, slice_by=slice_by)
         return pooled, slices
 
-    window = window_csr(pooled, centers, width, step=step, slice_by=slice_by, min_count=min_count,
-                        include_start=include_start, mark=mark)
+    window = window_csr(pooled, centers, width, step=step, slice_by=slice_by, min_count=min_count, mark=mark)
     print(f"sliding window over {_SLICE_KEYS[slice_by][1]}: width = {window['width']:.4g}, step = {window['step']:.4g}, "
           f"{len(window['center'])} windows, {np.sum(window['n'] >= min_count)} with >= {min_count} ratios")
     print(f"pooled <|r|> = {np.abs(pooled).mean():.4f}")
@@ -184,13 +169,11 @@ def slice_csr(z, centers, n_slices, slice_by="abs"):
     return [_slice_dict(z[idx == i], (edges[i], edges[i+1])) for i in range(n_slices)]
 
 
-def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, include_start=False,
-               mark=None):
+def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, mark=None):
     """Statistics of complex spacing ratios in a sliding window of eigenvalue sizes
 
-    The window [c - width/2, c + width/2] is moved with its center c from the smallest
-    (+ width/2 with include_start) to the largest eigenvalue size, in each position <|r|> and -<cos θ>
-    are computed from the ratios whose eigenvalue lies in the window
+    The window [c - width/2, c + width/2] is moved with its center c from the smallest to the largest eigenvalue
+    size, in each position <|r|> and -<cos θ> are computed from the ratios whose eigenvalue lies in the window
 
     The unfolded NN spacings d sqrt(ρ) (normalized_nn_spacings(..., normalize=False)) can be given instead of the
     ratios, "mean_abs" is then their mean in the window (0.5 for Poisson, 0.6448 for GinUE) and "mean_cos" has
@@ -205,11 +188,7 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
         slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ|.
             Defaults to "abs"
         min_count (int, optional): windows with fewer ratios give np.nan. Defaults to 200
-        edge_frac (float, optional): fraction of ratios at the spectrum edges ignored by width="auto"
-            (only at the upper edge with include_start). Defaults to 0.05
-        include_start (bool, optional): the first window is [smallest size, smallest size + width] instead of being
-            centered at the smallest size, so it contains the steady state, and width="auto" makes it hold min_count
-            ratios too (much wider windows, the spectrum is sparse there). Defaults to False
+        edge_frac (float, optional): fraction of ratios at the spectrum edges ignored by width="auto". Defaults to 0.05
         mark (float, optional): also compute the fraction of ratios with |z| < mark in every window
             (Poisson gives mark^2, GinUE nearly 0). Defaults to None
 
@@ -225,7 +204,7 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
     key = key[order]
 
     if width == "auto":
-        width = auto_window_width(key, min_count, edge_frac=edge_frac, include_start=include_start)
+        width = auto_window_width(key, min_count, edge_frac=edge_frac)
 
     if step is None:
         step = width / 4
@@ -234,9 +213,8 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
     cs_abs = np.concatenate([[0.0], np.cumsum(np.abs(z[order]))])
     cs_cos = np.concatenate([[0.0], np.cumsum(-np.cos(np.angle(z[order])))])
 
-    # without include_start the first window is centered at the smallest size, half of it lies outside the spectrum
-    start = key[0] + width/2 if include_start else key[0]
-    mid = np.arange(start, key[-1] + step/2, step)
+    # the first window is centered at the smallest size, half of it lies outside the spectrum
+    mid = np.arange(key[0], key[-1] + step/2, step)
     lo = np.searchsorted(key, mid - width/2, side="left")
     hi = np.searchsorted(key, mid + width/2, side="right")
     n = hi - lo
@@ -261,7 +239,7 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
             "mark": mark, "frac_mark": frac_mark}
 
 
-def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=False):
+def auto_window_width(key, min_count, edge_frac=0.05, n_test=500):
     """Smallest window width such that every window centered in the spectrum bulk contains at least min_count ratios
 
     The bulk is the range between the edge_frac/2 and 1 - edge_frac/2 quantiles of the eigenvalue sizes,
@@ -272,8 +250,6 @@ def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=
         min_count (int): required number of ratios in a window
         edge_frac (float, optional): fraction of ratios at the spectrum edges that is ignored. Defaults to 0.05
         n_test (int, optional): # of tested window centers. Defaults to 500
-        include_start (bool, optional): the lower edge is not ignored, the first window [key[0], key[0] + width]
-            (as in window_csr with include_start) and all windows up to the upper edge have to be full. Defaults to False
 
     Returns:
         float: window width
@@ -283,10 +259,9 @@ def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=
         raise ValueError(f"only {len(key)} ratios in total, less than min_count = {min_count}")
 
     q_lo, q_hi = np.quantile(key, [edge_frac/2, 1 - edge_frac/2])
+    mid = np.linspace(q_lo, q_hi, n_test)
 
     def fewest(w):
-        # with include_start the tested centers begin at the center of the first window, which depends on w
-        mid = np.linspace(key[0] + w/2 if include_start else q_lo, q_hi, n_test)
         lo = np.searchsorted(key, mid - w/2, side="left")
         hi = np.searchsorted(key, mid + w/2, side="right")
         return (hi - lo).min()
