@@ -112,10 +112,6 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 if run_on == "auto":
     run_on = "slurm" if shutil.which("sbatch") else "local"
-if run_on not in ("local", "slurm"):
-    sys.exit(f"run_on = {run_on!r}: use \"local\", \"slurm\" or \"auto\"")
-if run_on == "slurm" and not shutil.which("sbatch"):
-    sys.exit("run_on = \"slurm\", but there is no command sbatch here: start the run on the login node of the cluster")
 
 name = sys.argv[1] if len(sys.argv) > 1 else None
 extra = sys.argv[2:] # point: U, γ+, γ-; then options for sbatch, e.g. --mem=4G (they replace the values above)
@@ -141,9 +137,6 @@ else:
     print("       python runs.py point|point4 <U> <gamma_+> <gamma_-> [sbatch options]")
     print("       python runs.py merge|evals")
     sys.exit(1)
-
-if extra and (run_on == "local" or not jobs):
-    sys.exit(f"unknown arguments {extra} (options for sbatch are taken only by runs on Slurm)")
 
 for job_name, n_tasks, time_limit, mem, args in jobs:
 

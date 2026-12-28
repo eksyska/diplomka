@@ -449,14 +449,9 @@ def load_grid_selected(folder, select=None, min_count=200, kappas=None):
             cfg = CONFIGS[params["config"]]
             pos = 2 if cfg.N_strong else 1 if cfg.N_weak else 0
             block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
-            if not block_evals:
-                raise ValueError(f"{path} has no sector with κ in {list(kappas)}")
 
         r, c, _ = csr_stats(block_evals, select=select, min_count=min_count)
         points.append((params["U"], params["g_circ_p"], r, c))
-
-    if not points:
-        raise ValueError(f"no stored eigenvalues in {folder}")
 
     return _to_grid(points)
 
@@ -501,10 +496,8 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="
 
     if colors == "default":
         cmap = "RdBu_r"
-    elif colors == "mycolor":
-        cmap = MYCMAP
     else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
+        cmap = MYCMAP
 
     # the text is drawn when the figure is rendered, so saving and showing stay inside the context
     with plt.rc_context(LATEX_RC if latex else {}):

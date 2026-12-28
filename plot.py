@@ -50,11 +50,9 @@ def plot_complex_ratios(z, show=True, path=None, real=False, map="color", title=
 
     if colors == "default":
         cmap, c_abs, c_arg = "coolwarm", "C1", "C2"
-    elif colors == "mycolor":
+    else:
         cmap = MYCMAP
         c_abs, c_arg = MYCOLORS["blue"], MYCOLORS["red"]
-    else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
 
     if not real:
 
@@ -185,10 +183,8 @@ def _ratio_colors(colors):
 
     if colors == "default":
         return [f"C{i}" for i in range(10)], "red", plt.cm.coolwarm, ["darkorange", "gold"]
-    elif colors == "mycolor":
-        return [MYCOLORS["blue"], MYCOLORS["purple"], MYCOLORS["yellow"]], MYCOLORS["red"], MYCMAP, [MYCOLORS["yellow"]]
     else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
+        return [MYCOLORS["blue"], MYCOLORS["purple"], MYCOLORS["yellow"]], MYCOLORS["red"], MYCMAP, [MYCOLORS["yellow"]]
 
 
 # Density map of the complex ratios, relative to Poisson (flat 1/π on the unit disk), the same color scale at every
@@ -500,14 +496,12 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
     if map == "color":
         im = _density_image(a, base, tail, lim)
         im.set_data(_density_color(sel[0], lim))
-    elif map == "scatter":
+    else:
         im = None # no color scale, no colorbar
         # alpha 0.5 as in the slider, but many points would merge into a solid disk: the opacity falls as 1 / # of points, so
         # that the darkness is the density relative to the mean (as in the color map) whatever the number of points
         a.plot(sel[0].real, sel[0].imag, ".", ms=1, alpha=min(0.5, 4000 / max(len(sel[0]), 1)), color=series[0],
                rasterized=True) # a pdf would otherwise hold every point as an object
-    else:
-        raise ValueError(f"map must be 'color' or 'scatter', got {map!r}")
     if map == "scatter":
         # the unit circle over the points; the density map fades out at the edge of the disk by itself (as in complex_ratios_ideal)
         a.add_artist(plt.Circle((0, 0), 1, color="gray", fill=False, linestyle="--", zorder=3))
@@ -631,9 +625,6 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             print(f"Warning: position {p:g} is in the same window ({center[i]:.4g}) as an earlier one, skipped")
         else:
             idx.append(i)
-
-    if not idx and not top_only:
-        raise ValueError("no slice position inside the spectrum with enough ratios")
 
     n_row = len(idx)
     letters = [chr(ord("a") + k) for k in range(n_row)]

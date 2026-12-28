@@ -70,9 +70,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         (np.ndarray, dict): pooled ratios and window dict (see window_csr) (if width is given)
     """
 
-    if n_slices is not None and width is not None:
-        raise ValueError("give either n_slices or width, not both")
-
     sliced = n_slices is not None or width is not None
 
     all_ratios = []
@@ -95,9 +92,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
             all_centers.append(centers.ravel())
 
         all_ratios.append(ratios)
-
-    if not all_ratios:
-        raise ValueError("no blocks with at least 3 eigenvalues")
 
     pooled = np.concatenate(all_ratios)
 

@@ -255,10 +255,6 @@ class BoseHubbard:
 
         ns = self._needed_N()
 
-        if self.n_local_max is not None and self.n_local_max < max(ns):
-            print(f"[basis] warning: n_local_max={self.n_local_max} < max N={max(ns)}, "
-                  f"fixed-N bases are truncated (same truncation as the full-basis path)")
-            
         bases = {}
         for n in ns:
 

@@ -270,10 +270,7 @@ def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
         t_bases = {None: build_translation_basis(fock_basis)}
         pairs = [(None, None)]
 
-    if not t_bases:
-        return []
-
-    L = len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
+    L =len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
 
     if not use_parity:
         # no parity handling -> returns here, else continues with building parity symmetric Lioville basis

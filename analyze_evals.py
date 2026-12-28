@@ -138,31 +138,19 @@ for path in evals_files:
 
         # the sector label is ([M or N_i, N_j,] κ[, π]), π only where the parity is a symmetry (e.g. at γ+ = γ-);
         # the config of the file is the start of its name (test.py), the files store no parameters
-        config_name = next((c for c in CONFIGS if label.startswith(c + "_L")), None)
-        if config_name is None:
-            raise ValueError(f"{label}: the name does not start with a known config {list(CONFIGS)}_L..., "
-                             f"cannot tell where κ is in the sector label")
-        cfg = CONFIGS[config_name]
+        cfg = CONFIGS[next(c for c in CONFIGS if label.startswith(c + "_L"))]
         pos = 2 if cfg.N_strong else 1 if cfg.N_weak else 0
 
         stored = sorted({k[pos] for k in block_evals})
-        if any(kappa not in stored for kappa in kappas):
-            print(f"Warning: {label}: no sector with κ = {[kappa for kappa in kappas if kappa not in stored]}, stored κ: {stored}")
-
         block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
-        if not block_evals:
-            raise ValueError(f"{label}: no sector with κ in {list(kappas)}, stored κ: {stored}")
 
         label += "_kappa" + "_".join(str(kappa) for kappa in sorted(kappas))
 
     # the names of the saved figures are short, from the parameters in the name of the data file (test.py):
     # ..._U-10_..._gamma(g_loss, g_pump, g_deph, g_circ_p, g_circ_m, g_bpl) -> U-10gp1.0gm0.0
-    match = re.search(r"_U(-?[\d.]+)_.*gamma\(([^)]*)\)", stem)
-    gammas = match.group(2).split(",") if match else []
-    if len(gammas) >= 5:
-        stem = f"U{match.group(1)}gp{gammas[3].strip()}gm{gammas[4].strip()}"
-    else:
-        print(f"Warning: cannot read U and gamma from the name of {stem}, the figures are named after it")
+    U, gammas = re.search(r"_U(-?[\d.]+)_.*gamma\(([^)]*)\)", stem).groups()
+    gammas = gammas.split(",")
+    stem = f"U{U}gp{gammas[3].strip()}gm{gammas[4].strip()}"
     if kappas is not None and sorted(set(kappas) & set(stored)) != stored: # a part of the sectors only
         stem += "_kappa" + "_".join(str(kappa) for kappa in sorted(kappas))
     stems[label] = stem
@@ -171,8 +159,7 @@ for path in evals_files:
     spectra.append((label, block_evals, False))
 
 if len(set(stems.values())) < len(stems):
-    print("Warning: some data files give the same name of the saved figures (only U, gamma_circ_p and gamma_circ_m are in it), "
-          "they overwrite each other")
+    print("Warning: some data files give the same figure names (only U, gamma_circ_p, gamma_circ_m), they overwrite each other")
 
 # reference spectra (compare_refs) and ideal GinUE ratios (ratio_ideal) are computed once and stored in ref_dir,
 # their sizes and the seed are in the names of the files
@@ -295,8 +282,6 @@ ref_windows = [(windows["GinUE"], "GinUE (simulated)"), (windows["Poisson"], "Po
 
 # spectra of the ratio slices and the ratio slider: the data, without a data file the references only (None)
 slice_labels = [label for label, _, is_ref in spectra if not is_ref] or ([None] if compare_refs else [])
-if not slice_labels and (show_ratio_slices or show_ratio_slider):
-    print("Warning: no data file and compare_refs = False, the ratio slices and the ratio slider have nothing to draw")
 
 
 ###################################### PSEUDODEGENERACIES ######################################

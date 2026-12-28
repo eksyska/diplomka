@@ -73,10 +73,8 @@ def complex_ratios_ideal(size=1000, n_matrices=40, bulk=0.8, seed=1, colors="def
 
     if colors == "default":
         cmap = "coolwarm"
-    elif colors == "mycolor":
-        cmap = MYCMAP
     else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
+        cmap = MYCMAP
 
     rng = np.random.default_rng(seed)
     poisson, ginue = [], []
@@ -185,19 +183,15 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
 
     if colors == "default":
         c_hist, c_curve = "C0", "C1"
-    elif colors == "mycolor":
-        c_hist, c_curve = MYCOLORS["blue"], MYCOLORS["red"]
     else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
+        c_hist, c_curve = MYCOLORS["blue"], MYCOLORS["red"]
 
     if classes == "universality":
         names, conjugation = [r"A", r"AI$^\dagger$", r"AII$^\dagger$"], [False, False, False]
     elif classes == "ginibre":
         names, conjugation = [r"A", r"AI", r"AII"], [False, True, True]
-    elif classes == "hermitian":
-        names, conjugation = [r"A", r"AI", r"AII"], [False, False, False]
     else:
-        raise ValueError(f"classes must be 'universality', 'ginibre' or 'hermitian', got {classes!r}")
+        names, conjugation = [r"A", r"AI", r"AII"], [False, False, False]
 
     rng = np.random.default_rng(seed)
     sigma_y = np.kron(np.eye(size), np.array([[0, -1j], [1j, 0]]))
