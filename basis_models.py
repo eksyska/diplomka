@@ -243,17 +243,12 @@ def build_translation_basis(fock_basis):
 def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
     """Builds translation and parity invariant basis in Lioville space
 
-    The parity maps κ -> -κ, so only the sectors κ = 0 (and κ = L/2 for even L) get parity states (pi = ±1),
-    the states of the other sectors are plain translation states (pi = None). Inside a sector the parity states
-    are a unitary change of the translation basis: the sector gives the same eigenvalues with any rates,
-    it splits into two independent blocks π = ±1 only where the parity is a symmetry.
+    Only the sectors κ = 0 (and κ = L/2 for even L) get parity states π = ±1, the others have pi = None.
 
     Args:
-        fock_basis (list of tuples or dict): Fock basis states, or n -> fixed-N Fock basis (strong N symmetry,
-            BoseHubbard.build_basis_by_N): the ket is then taken from the N_i basis and the bra from the N_j basis
+        fock_basis (list of tuples or dict): Fock basis states, or n -> fixed-N basis (ket from N_i, bra from N_j)
         use_parity (bool): Basis will be parity symmetric. Defaults to True
-        N_pairs (iterable of (N_i, N_j), optional): pairs to build if fock_basis is a dict. Defaults to None
-            (all pairs of the dict)
+        N_pairs (iterable of (N_i, N_j), optional): pairs to build if fock_basis is a dict. Defaults to None (all)
 
     Returns:
         list of SymStateL: translation and parity invariant basis states in Lioville space
@@ -273,7 +268,6 @@ def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
     L =len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
 
     if not use_parity:
-        # no parity handling -> returns here, else continues with building parity symmetric Lioville basis
         return [
             SymStateL((StateL(ket, bra),), (1,), (ket.k - bra.k) % L, pi=None)
             for a, b in pairs
@@ -287,10 +281,8 @@ def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
     def parity_partner(sym_state):
         """Find the parity partner in translation invariant basis
 
-        Args: 
+        Args:
             sym_state (SymState): translation invariant state to invert
-            t_basis (list of SymStates): translation invariant basis states on Fock space
-            L (int): number of sites
 
         Returns:
             partner (Symstate): parity partner to the original state
@@ -310,7 +302,7 @@ def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
 
     sym_statesL = []
     seen = set()
-    special_kappa = {0, L // 2} if L % 2 == 0 else {0} # kappa != 0 and kappa != L/2 (if L even)
+    special_kappa = {0, L // 2} if L % 2 == 0 else {0} # sectors with parity states
 
     for a, b in pairs:
 

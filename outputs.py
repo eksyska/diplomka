@@ -48,10 +48,7 @@ def csv_results(csv_path, L, N, J, U, gamma, dissipation, M, evals, z):
 def save_block_evals(path, block_evals, params):
     """Stores the eigenvalues of all blocks with their sector labels to one .npz file
 
-    The eigenvalues of all blocks are concatenated, block_sizes and sectors keep which block
-    every eigenvalue belongs to (the statistics is computed per block).
-    The file is written under a temporary name and renamed afterwards, so an interrupted
-    run never leaves a half-written .npz file that would look finished.
+    Written to a temporary file and renamed, so an interrupted run leaves no half-written file.
 
     Args:
         path (str): .npz file

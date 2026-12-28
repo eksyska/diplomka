@@ -10,13 +10,12 @@ from qm_statistics import complex_spacing_ratios, remove_near_duplicates, p_ginU
 # every figure has its own switch
 
 show_spacing_distributions = False # P(s) of GOE, GUE, GSE and Poisson
-show_complex_ratios = False        # complex spacing ratios of ideal Poisson and GinUE spectra, LaTeX fonts (needs LaTeX)
-show_complex_ratios_hists = True  # the same in two rows (Poisson, GinUE) with their |z| and arg(z) histograms, in the style
-                                   # of the ratio figures of analyze_evals.py, LaTeX fonts (needs LaTeX)
-show_universality_classes = False  # NN spacing histograms of the classes A, AI† and AII†, LaTeX fonts (needs LaTeX)
+show_complex_ratios = False        # complex spacing ratios of ideal Poisson and GinUE spectra (needs LaTeX)
+show_complex_ratios_hists = True  # the same in two rows with the |z| and arg(z) histograms (needs LaTeX)
+show_universality_classes = False  # NN spacing histograms of the classes A, AI† and AII† (needs LaTeX)
 show_ginibre_classes = False      # the same for the non-Hermitian Dyson classes A, AI and AII (GinUE, GinOE, GinSE)
 show_hermitian_classes = False     # the same for the Hermitian Dyson classes A, AI and AII (GUE, GOE, GSE), Wigner surmise
-colors = "mycolor" # colours of the LaTeX figures above: "default" or "mycolor" (as in thesis.tex)
+colors = "mycolor" # "default" or "mycolor" (as in thesis.tex)
 
 ############################################
 
@@ -33,7 +32,6 @@ def spacing_distributions_2D():
 
     P_pois = np.exp(-s)
 
-    # Plot
     plt.figure(figsize=(6, 4))
     plt.plot(s, P_orth, label="GOE", lw=2)
     plt.plot(s, P_unit, label="GUE", lw=2)
@@ -49,26 +47,18 @@ def spacing_distributions_2D():
 
 
 def complex_ratios_ideal(size=1000, n_matrices=40, bulk=0.8, seed=1, colors="default", path=None, hists=False):
-    """Plots the density of the complex spacing ratios in the complex plane for ideal (large N) Poisson and GinUE
-    spectra side by side, on the same color scale, with all labels in the LaTeX font of the thesis
+    """Density of the complex spacing ratios of ideal Poisson and GinUE spectra side by side, LaTeX font
 
-    Both spectra fill the unit disk with a uniform density: GinUE are the eigenvalues of random matrices with i.i.d.
-    complex gaussian entries, Poisson are uncorrelated points drawn uniformly in the disk. The ratios are computed in
-    the whole spectrum, but only those of the eigenvalues in the bulk |λ| < bulk are kept, so that the edge, where
-    the neighbours are missing on one side (peak inversion), is left out.
+    Both fill the unit disk uniformly; only the ratios of the eigenvalues with |λ| < bulk are kept.
 
     Args:
         size (int, optional): size of one GinUE matrix = # of Poisson points of one realization. Defaults to 1000
         n_matrices (int, optional): # of realizations pooled together. Defaults to 40
         bulk (float, optional): only the ratios of the eigenvalues with |λ| < bulk are used. Defaults to 0.8
         seed (int, optional): seed of the random generator. Defaults to 1
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex).
-            Defaults to "default"
-        path (str, optional): the figure is saved there (png, 300 dpi) instead of shown. Defaults to None
-        hists (bool, optional): Poisson and GinUE in two rows, the map with the |z| and arg(z) histograms next to it, in
-            the style of the ratio figures of analyze_evals.py (plot_csr_window_slices): the density relative to Poisson
-            with one colorbar, the histograms filled in the colors of the references there (Poisson yellow, GinUE purple
-            with "mycolor"); the figure is saved in the format of the extension of path. Defaults to False
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default"
+        path (str, optional): the figure is saved there (300 dpi) instead of shown. Defaults to None
+        hists (bool, optional): two rows with the |z| and arg(z) histograms, as plot_csr_window_slices. Defaults to False
     """
 
     if colors == "default":
@@ -146,27 +136,10 @@ def complex_ratios_ideal(size=1000, n_matrices=40, bulk=0.8, seed=1, colors="def
 
 def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, seed=1, colors="default", path=None,
                                   classes="universality"):
-    """Plots the histograms of the nearest-neighbour spacings of random matrices of three symmetry classes, all labels
-    in the LaTeX font of the thesis: the three universality classes of non-Hermitian matrices A, AI† and AII†
-    (classes="universality") or the three Dyson classes A, AI and AII of non-Hermitian matrices, i.e. GinUE, GinOE
-    and GinSE (classes="ginibre"), both with the GinUE spacing distribution over them, or of Hermitian matrices,
-    i.e. GUE, GOE and GSE (classes="hermitian"), with the Wigner surmise of the class over them
+    """Histograms of the NN spacings of random matrices of three symmetry classes, LaTeX font
 
-    The matrices have Gaussian elements under the constraint of the class (see the table of symmetry classes in the
-    thesis): A has none (GinUE), AI† is complex symmetric, X = X^T, and AII† has X = Σ^y X^T Σ^y with Σ^y the Pauli
-    matrix on every pair of rows. The spectrum of AII† is doubly degenerate (X is a product of two antisymmetric
-    matrices), so one eigenvalue of every pair is removed and a matrix of twice the size is diagonalized.
-    AI is a real matrix, X = X^*, and AII has X = Σ^y X^* Σ^y (a 2 x size matrix again). Their spectra are symmetric
-    under complex conjugation, so only the upper half plane is used, without a strip along the real axis.
-    The Hermitian classes are the same matrices made Hermitian: GUE X = X^†, GOE real symmetric and GSE X = X^†
-    with X = Σ^y X^* Σ^y, whose levels are doubly degenerate (Kramers), so one of every pair is removed.
-
-    The density of a non-Hermitian spectrum is uniform in a disk, so the spacings need no unfolding: they are the
-    nearest-neighbour distances of the eigenvalues in the bulk |λ| < bulk x the largest |λ| (the edge is left out),
-    divided by their mean, and the spacings of all matrices are pooled. The Hermitian levels are unfolded by the
-    semicircle law (with the radius from the second moment) and the spacings are taken in the bulk |λ| < bulk x radius.
-    The peak of AI† is lower and the peak of AII† is higher than the one of GinUE, while the Ginibre A, AI and AII
-    all follow it.
+    Non-Hermitian classes with P_GinUE over them, Hermitian ones with the Wigner surmise. Only the bulk
+    |λ| < bulk x radius is used (conjugation-symmetric spectra: upper half-plane without a strip along the real axis).
 
     Args:
         size (int, optional): # of (distinct) eigenvalues of one matrix; an AII†, AII or GSE matrix is 2 x size big. Defaults to 500
@@ -174,11 +147,10 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
         bulk (float, optional): only the eigenvalues with |λ| < bulk x the largest |λ| (the radius) are used. Defaults to 0.8
         bins (int, optional): # of histogram bins between 0 and 2.5 (3 for "hermitian"). Defaults to 50
         seed (int, optional): seed of the random generator. Defaults to 1
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex,
-            blue histograms, red curve). Defaults to "default"
-        path (str, optional): the figure is saved there (png, 300 dpi) instead of shown. Defaults to None
-        classes (str, optional): "universality" (A, AI†, AII†), "ginibre" (A, AI, AII of non-Hermitian matrices)
-            or "hermitian" (A, AI, AII of Hermitian matrices). Defaults to "universality"
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default"
+        path (str, optional): the figure is saved there (300 dpi) instead of shown. Defaults to None
+        classes (str, optional): "universality" (A, AI†, AII†), "ginibre" (GinUE, GinOE, GinSE) or "hermitian"
+            (GUE, GOE, GSE). Defaults to "universality"
     """
 
     if colors == "default":
@@ -202,9 +174,8 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
         G = (rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))) / np.sqrt(2)
         H = (rng.normal(size=(2 * size, 2 * size)) + 1j * rng.normal(size=(2 * size, 2 * size))) / np.sqrt(2)
 
-        # X -> (X + Σ^y X^T Σ^y) / √2 is a projection onto AII†, X -> (X + X^T) / √2 onto AI†,
-        # X -> (X + Σ^y X^* Σ^y) / √2 onto AII, AI is real; the same matrices made Hermitian, X -> (X + X^†) / √2,
-        # are GUE, GOE (X real) and GSE
+        # projections onto AI†: (X + X^T) / √2, AII†: (X + Σ^y X^T Σ^y) / √2, AII: (X + Σ^y X^* Σ^y) / √2, AI is real;
+        # GUE, GOE, GSE: the same made Hermitian, (X + X^†) / √2
         if classes == "universality":
             matrices = [G, (G + G.T) / np.sqrt(2), (H + sigma_y @ H.T @ sigma_y) / np.sqrt(2)]
         elif classes == "ginibre":
@@ -218,8 +189,7 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
 
             if classes == "hermitian":
 
-                # real levels in ascending order (the degenerate pairs of GSE removed), unfolded by the semicircle law:
-                # u = N x (the fraction of levels below the level) has a mean spacing 1
+                # GSE pairs removed, unfolded by the semicircle law (u = N x fraction of levels below, mean spacing 1)
                 evals = remove_near_duplicates(np.linalg.eigvalsh(X))[0].real
                 radius = 2 * np.sqrt(np.mean(evals**2))
                 x = np.clip(evals, -radius, radius)
@@ -235,9 +205,7 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
                 keep = np.abs(evals) < bulk * radius
 
                 if conj:
-                    # the lower half plane repeats the upper one; the real eigenvalues follow their own statistics and
-                    # the nearest neighbour of an eigenvalue close to the axis is its mirror image -> a strip of two
-                    # mean level distances (the density is # of eigenvalues / π radius^2) is left out
+                    # upper half-plane without a strip of two mean level distances along the real axis
                     keep &= evals.imag > 2 * np.sqrt(np.pi * radius**2 / len(evals))
 
                 d = d[keep]
@@ -262,7 +230,7 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
         fig, ax = plt.subplots(1, 3, figsize=(7, 2.6), sharey=True)
 
         for a, (name, ss), p in zip(ax, spacings.items(), curves):
-            # one filled outline instead of separate bars (their anti-aliased edges leave thin gaps), with a solid border
+            # one filled outline, separate bars leave thin gaps
             a.hist(np.concatenate(ss), bins=edges, density=True, histtype="stepfilled",
                    facecolor=to_rgba(c_hist, 0.7), edgecolor="none", linewidth=1)
             a.plot(s, p, color=c_curve, lw=1.5, label=curve_label)

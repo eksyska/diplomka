@@ -8,7 +8,7 @@ from basis_models import *
 ###################################### LINDBLADIAN BUILDING ######################################    
 
 def build_full_liouvillian(H, jump_ops):
-    """Builds sparse dim^2 Liouvillian superoperator (column-major density matrix convention).
+    """Builds sparse dim^2 Liouvillian superoperator (row-major vectorization of the density matrix).
 
     Args:
         H (np.2darray): Hamiltonian matrix
@@ -54,8 +54,7 @@ def get_a_i(site, fock_basis):
 
     dim = len(fock_basis)
     state_to_idx = {state: i for i, state in enumerate(fock_basis)}
-    
-    # sparse matrix initialization
+
     row, col, data = [], [], []
     
     for idx, state in enumerate(fock_basis):
@@ -130,8 +129,7 @@ def ss_to_density_matrix(sym_state_l, fock_basis):
 
     dim = len(fock_basis)
     fock_to_idx = {state: i for i, state in enumerate(fock_basis)}
-    
-    # empty density matrix
+
     rho = np.zeros((dim, dim), dtype=complex)
     
     # iterate through individual Liouvillian states inside the symmetrical Liouvillian state
@@ -149,9 +147,8 @@ def ss_to_density_matrix(sym_state_l, fock_basis):
             
         # outer product |ket><bra| (bra_vec is already conjugated)
         rho += coeff_l * np.outer(ket_vec, bra_vec)
-        
-    # normalization
-    norm = np.sqrt(np.sum(np.conj(rho) * rho))
+
+    norm =np.sqrt(np.sum(np.conj(rho) * rho))
     if norm > 1e-12:
         rho /= norm
         
