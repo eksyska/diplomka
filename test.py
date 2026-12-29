@@ -1,7 +1,6 @@
 import time
 from qm_statistics import *
 from plot import *
-from models_old import *
 from outputs import *
 from param_diag import *
 
@@ -75,13 +74,6 @@ all_z = csr_from_evals(block_evals)
 print(f"pooled <|r|> = {np.abs(all_z).mean():.4f}")
 print(f"pooled -<cos(arg(z))> = {-np.cos(np.angle(all_z)).mean():.4f}")
 plot_complex_ratios(all_z)
-
-# test code for comparing evals of full Lindbladian and evals by sectors
-"""
-L_full = bose_hubbard_L_full(L, N, J, U, driving, gamma, config, n_cut, n_local_max=n_local_max)
-evals_full = L_full.L_op.eigenenergies()
-print("arrays equal:", compare_complex(clean_num_error(pooled), clean_num_error(evals_full)))
-"""
 
 
 time_end = time.time()

@@ -1,7 +1,7 @@
 #!/bin/bash
 # One scan of data.py as a Slurm job array, submitted by runs.py (python runs.py <name>): every array task computes its
 # share of the (U, g_circ_p) grid (see run_scan in data.py). The first argument is the Python that ran runs.py (the
-# environment with numpy, scipy, qutip, ...), the others go to data.py. Job name, array size, time, memory, partition
+# environment with numpy, scipy, ...), the others go to data.py. Job name, array size, time, memory, partition
 # and the folder of the job are given to sbatch by runs.py, e.g.
 #   sbatch --job-name=L3N8 --array=0-19 --time=1:30:00 --mem=1G --partition=ffa --chdir=$HOME/dipl \
 #          chimera/scan.sbatch $HOME/venv-dipl/bin/python --L 3 --N 8 --U -20 0 81 --g 0 5 81
