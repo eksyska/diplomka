@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from qm_statistics import *
-from datetime import datetime
 from scipy import ndimage
 from matplotlib.widgets import Slider
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
@@ -37,7 +36,7 @@ LATEX_RC = {"text.usetex": True, "font.family": "serif", "font.size": 10,
             "text.latex.preamble": r"\usepackage{lmodern}\usepackage[T1]{fontenc}"}
 
 
-def plot_complex_ratios(z, show=True, path=None, real=False, map="color", title=None, colors="default"):
+def plot_complex_ratios(z, show=True, real=False, map="color", title=None, colors="default"):
     """Complex spacing ratios in the complex plane with the |z| and arg(z) histograms
 
     Args:
@@ -95,19 +94,6 @@ def plot_complex_ratios(z, show=True, path=None, real=False, map="color", title=
 
     if show:
         plt.show()
-
-    elif not show:
-
-        filename=path[0]
-        if len(path) > 0:
-            subfolder = path[1] + "/"
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        if filename != None:
-            
-            plt.savefig(f"figs/{subfolder}{filename}_{timestamp}.png")
-        else:
-            plt.savefig(f"figs/{subfolder}{timestamp}.png")
 
 
 def _ratio_colors(colors):

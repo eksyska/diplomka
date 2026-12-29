@@ -3,7 +3,6 @@ from typing import Tuple
 
 @dataclass
 class Config:
-    N_none: bool                        # has no N symmetry
     N_weak: bool                        # has weak N symmetry
     N_strong: bool                      # has strong N symmetry
     has_parity: bool                    # has parity symmetry
@@ -13,7 +12,6 @@ class Config:
 
 CONFIGS = {
     "pumploss_driving": Config(
-        N_none=True,
         N_weak=False,
         N_strong=False,
         has_parity=True,
@@ -22,7 +20,6 @@ CONFIGS = {
     ),
 
     "circulation": Config(
-        N_none=False,
         N_weak=False,
         N_strong=True,
         has_parity=False,
@@ -31,7 +28,6 @@ CONFIGS = {
     ),
 
     "circulation_pumploss": Config(
-        N_none=False,
         N_weak=True,
         N_strong=False,
         has_parity=False,
