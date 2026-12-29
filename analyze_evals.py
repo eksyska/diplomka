@@ -226,15 +226,14 @@ for label, block_evals, is_ref in spectra:
     print(f"\n#### {label} ####")
 
     # classic statistic, ratios computed per block and pooled
-    z = csr_from_evals(block_evals, complex_spacing_ratios)
+    z = csr_from_evals(block_evals)
     ratios[label] = z
     n = len(z)
     summary.append((label, n, np.abs(z).mean(), np.abs(z).std() / np.sqrt(n),
                     -np.cos(np.angle(z)).mean(), np.cos(np.angle(z)).std() / np.sqrt(n)))
 
     # sliding window; the references use width="auto" (a width in units of the data means nothing for them)
-    _, windows[label] = csr_from_evals(block_evals, complex_spacing_ratios,
-                                       width="auto" if is_ref else width, step=None if is_ref else step,
+    _, windows[label] = csr_from_evals(block_evals, width="auto" if is_ref else width, step=None if is_ref else step,
                                        slice_by=slice_by, min_count=min_count, mark=mark_z)
 
 

@@ -66,7 +66,7 @@ g_circ_p_values = np.linspace(0, 5, 81)
 
 kappa_list = list(range(L)) # translation sectors κ computed
 
-save_evals = True # store the eigenvalues of every grid point (needed for plot_scan_selected)
+save_evals = True # store the eigenvalues of every grid point (needed for show_scan_selected)
 
 # command line (runs.py): the arguments replace the settings above, compute_scan on, figures off, e.g.
 #   python data.py --L 3 --N 14 --g_circ_m 2 --U -20 0 81 --g 2 7 81   (--U, --g: start, stop, # of points)
@@ -139,34 +139,6 @@ def append_row(path, row):
 
 ###################################### EIGENVALUE STORAGE ######################################
 
-def _evals_file(folder, U, g):
-    # repr of a float round-trips exactly, the key is parsed back from the name in load_done_evals
-    return os.path.join(folder, f"U={float(U)!r}_g={float(g)!r}.npz")
-
-
-def save_point_evals(folder, U, g, block_evals, params):
-    """Stores the eigenvalues of all blocks of one grid point
-
-    Args:
-        folder (str): folder of the scan
-        U, g (float): grid point
-        block_evals (dict): sector label -> eigenvalues
-        params (dict): model parameters stored with the eigenvalues
-    """
-
-    save_block_evals(_evals_file(folder, U, g), block_evals, {"U": float(U), "g_circ_p": float(g), **params})
-
-
-def load_point_evals(path):
-    """Loads one grid point stored by save_point_evals
-
-    Returns:
-        (dict, dict): sector label (tuple) -> eigenvalues, and the stored parameters (incl. U, g_circ_p)
-    """
-
-    return load_block_evals(path)
-
-
 def load_done_evals(folder, parity_g=None):
     """Grid points whose eigenvalues are already stored
 
@@ -192,20 +164,6 @@ def load_done_evals(folder, parity_g=None):
 
 
 ###################################### STATISTICS ######################################
-
-def compute_point(bh, fock_basis, L_basis):
-    """Eigenvalues of all Liouvillian blocks for the current parameters of bh
-
-    Returns:
-        dict: sector label -> eigenvalues
-    """
-
-    # the block building prints every sector, keep the scan output readable
-    with contextlib.redirect_stdout(io.StringIO()):
-        blocks = bh.build_L_blocks(fock_basis, L_basis)
-
-    return evals_from_blocks(blocks)
-
 
 def csr_stats(block_evals, select=None, min_count=1):
     """Pooled <|r|> and -<cos θ> of the complex spacing ratios of all blocks of one grid point
@@ -333,7 +291,9 @@ def run_scan():
         t0 = time.time()
         block_evals = None
         try:
-            block_evals = compute_point(bh, fock_basis, L_basis)
+            # the block building prints every sector, keep the scan output readable
+            with contextlib.redirect_stdout(io.StringIO()):
+                block_evals = evals_from_blocks(bh.build_L_blocks(fock_basis, L_basis))
             r_mean, cos_mean, n_ratios = csr_stats(block_evals)
         except Exception as e:
             # store the failed point as NaN so the scan goes on (delete the row to recompute it)
@@ -349,7 +309,9 @@ def run_scan():
 
         # written last: the point counts as done only when both the CSV row and the eigenvalues exist
         if save_evals and block_evals is not None:
-            save_point_evals(evals_dir, U, g, block_evals, {**params, "parity": parity})
+            # repr of a float round-trips exactly, the key is parsed back from the name in load_done_evals
+            save_block_evals(os.path.join(evals_dir, f"U={float(U)!r}_g={float(g)!r}.npz"), block_evals,
+                             {"U": float(U), "g_circ_p": float(g), **params, "parity": parity})
 
         print(f"[{i}/{len(todo)}] U = {U:.4g}, g_circ_p = {g:.4g}: <r> = {r_mean:.4f}, "
               f"-<cos th> = {cos_mean:.4f}  ({n_ratios} ratios, {dt:.1f} s){', split by parity' if parity else ''}")
@@ -403,7 +365,7 @@ def load_grid_selected(folder, select=None, min_count=200, kappas=None):
 
     points = []
     for path in glob.glob(os.path.join(folder, "U=*_g=*.npz")):
-        block_evals, params = load_point_evals(path)
+        block_evals, params = load_block_evals(path)
 
         if kappas is not None:
             # sector label ([M or N_i, N_j,] κ[, π])
@@ -421,7 +383,7 @@ def scan_label(path):
     """Title of a scan (CSV file or eigenvalue folder) from its stored L, N, J, γ_- and γ_bpl"""
 
     if os.path.isdir(path):
-        _, row = load_point_evals(glob.glob(os.path.join(path, "U=*_g=*.npz"))[0])
+        _, row = load_block_evals(glob.glob(os.path.join(path, "U=*_g=*.npz"))[0])
     else:
         with open(path, newline="") as fh:
             row = next(csv.DictReader(fh))
@@ -502,41 +464,15 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="
     return fig
 
 
-def plot_scan(paths, show=True, save_path=None, colors="default", latex=False):
-    """Heat maps of the full-spectrum statistics stored in scan CSV files, see plot_grids
-
-    Args:
-        paths (list of str): scan CSV files
-    """
-
-    return plot_grids([load_grid(p) for p in paths], [scan_label(p) for p in paths],
-                      show=show, save_path=save_path, colors=colors, latex=latex)
-
-
-def plot_scan_selected(folders, select, min_count=200, show=True, save_path=None, colors="default", latex=False,
-                       kappas=None):
-    """Heat maps of the statistics of a selected part of the spectra stored in eigenvalue folders, see plot_grids
-
-    Args:
-        folders (list of str): eigenvalue folders of the scans (evals_dir)
-        select (callable): selection, e.g. smallest_abs(0.2), see csr_stats
-        min_count (int, optional): grid points with fewer selected ratios are blank. Defaults to 200
-        kappas (list of int, optional): translation sectors κ to use, see load_grid_selected. Defaults to None (all)
-    """
-
-    grids = [load_grid_selected(d, select=select, min_count=min_count, kappas=kappas) for d in folders]
-
-    return plot_grids(grids, [scan_label(d) for d in folders],
-                      show=show, save_path=save_path, colors=colors, latex=latex)
-
-
 ###################################### RUN ######################################
 
 if compute_scan:
     run_scan()
 
 if show_scan_full:
-    plot_scan([d[:-len("_evals")] + ".csv" for d in evals_dirs], colors=colors, latex=latex)
+    csv_paths = [d[:-len("_evals")] + ".csv" for d in evals_dirs]
+    plot_grids([load_grid(p) for p in csv_paths], [scan_label(p) for p in csv_paths], colors=colors, latex=latex)
 
 if show_scan_selected:
-    plot_scan_selected(evals_dirs, smallest_abs(frac), min_count=min_count, colors=colors, latex=latex, kappas=kappas)
+    grids = [load_grid_selected(d, select=smallest_abs(frac), min_count=min_count, kappas=kappas) for d in evals_dirs]
+    plot_grids(grids, [scan_label(d) for d in evals_dirs], colors=colors, latex=latex)

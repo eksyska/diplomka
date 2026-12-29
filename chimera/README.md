@@ -41,7 +41,7 @@ pip install numpy scipy matplotlib qutip
 
 ```powershell
 ssh LOGIN@hpc.troja.mff.cuni.cz "mkdir -p dipl/data"
-scp BoseHubbard.py basis_models.py config.py data.py math_funcs.py models.py outputs.py qm_statistics.py runs.py LOGIN@hpc.troja.mff.cuni.cz:dipl/
+scp BoseHubbard.py basis_models.py config.py data.py models.py outputs.py qm_statistics.py runs.py LOGIN@hpc.troja.mff.cuni.cz:dipl/
 scp -r chimera LOGIN@hpc.troja.mff.cuni.cz:dipl/
 ```
 
@@ -210,7 +210,7 @@ pip install numpy scipy matplotlib qutip
 
 ```powershell
 ssh LOGIN@hpc.troja.mff.cuni.cz "mkdir -p dipl/data"
-scp BoseHubbard.py basis_models.py config.py data.py math_funcs.py models.py outputs.py qm_statistics.py runs.py LOGIN@hpc.troja.mff.cuni.cz:dipl/
+scp BoseHubbard.py basis_models.py config.py data.py models.py outputs.py qm_statistics.py runs.py LOGIN@hpc.troja.mff.cuni.cz:dipl/
 scp -r chimera LOGIN@hpc.troja.mff.cuni.cz:dipl/
 ```
 

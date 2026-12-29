@@ -3,7 +3,6 @@ import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
 from scipy import stats, special
 
-from math_funcs import *
 from outputs import *
 
 ########################## BLOCK SPLITTING ##########################
@@ -41,14 +40,13 @@ def pool_evals(block_evals):
     return np.concatenate(list(block_evals.values()))
 
 
-def csr_from_evals(block_evals, csr_func, width=None, step=None, slice_by="abs", min_count=200, mark=None):
+def csr_from_evals(block_evals, width=None, step=None, slice_by="abs", min_count=200, mark=None):
     """Complex spacing ratios of every block, pooled; optionally sliced or windowed by eigenvalue size
 
     The ratios are computed on the full spectrum of each block, the slicing comes afterwards.
 
     Args:
         block_evals (dict): label -> eigenvalues
-        csr_func (callable): eigenvalues -> ratios; for slicing it must accept return_centers=True
         width (float or str, optional): sliding window width or "auto" (see window_csr). Defaults to None (no window)
         step (float, optional): step of the window center. Defaults to None (width/4)
         slice_by (str, optional): "abs" |λ|, "real" |Re λ| or "rank" of |λ|. Defaults to "abs"
@@ -70,17 +68,10 @@ def csr_from_evals(block_evals, csr_func, width=None, step=None, slice_by="abs",
         if len(evals) < 3:
             continue
 
-        if not sliced:
-            result = csr_func(evals)
-            ratios = (result[0] if isinstance(result, tuple) else result).ravel()
-
-        else:
-            # keep the eigenvalue of each ratio for the slicing / windowing
-            ratios, centers = csr_func(evals, return_centers=True)
-            ratios = ratios.ravel()
-            all_centers.append(centers.ravel())
-
-        all_ratios.append(ratios)
+        # keep the eigenvalue of each ratio for the slicing / windowing
+        ratios, centers = complex_spacing_ratios(evals, return_centers=True)
+        all_ratios.append(ratios.ravel())
+        all_centers.append(centers.ravel())
 
     pooled = np.concatenate(all_ratios)
 
@@ -247,7 +238,6 @@ def complex_spacing_ratios(evals, return_centers=False, return_nn=False, k_local
 
     r1 = evals[indices[:, 1]] - evals
     r2 = evals[indices[:, 2]] - evals
-    r1 = clean_num_error(r1)
 
     z = r1 / r2
     valid_mask = np.isfinite(z)
