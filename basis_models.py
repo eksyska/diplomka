@@ -238,14 +238,13 @@ def build_translation_basis(fock_basis):
     return basis
 
 
-def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
+def build_sym_L_basis(fock_basis, N_pairs=None):
     """Builds translation and parity invariant basis in Lioville space
 
     Only the sectors κ = 0 (and κ = L/2 for even L) get parity states π = ±1, the others have pi = None.
 
     Args:
         fock_basis (list of tuples or dict): Fock basis states, or n -> fixed-N basis (ket from N_i, bra from N_j)
-        use_parity (bool): Basis will be parity symmetric. Defaults to True
         N_pairs (iterable of (N_i, N_j), optional): pairs to build if fock_basis is a dict. Defaults to None (all)
 
     Returns:
@@ -263,15 +262,7 @@ def build_sym_L_basis(fock_basis, use_parity=True, N_pairs=None):
         t_bases = {None: build_translation_basis(fock_basis)}
         pairs = [(None, None)]
 
-    L =len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
-
-    if not use_parity:
-        return [
-            SymStateL((StateL(ket, bra),), (1,), (ket.k - bra.k) % L, pi=None)
-            for a, b in pairs
-            for ket in t_bases[a]
-            for bra in t_bases[b]
-        ]
+    L = len(next(iter(t_bases.values()))[0].fock_states[0]) # read L from the first Fock state of the first basis
 
     # the parity keeps the number of bosons, the partner of a state is in the same basis
     t_lookup = {_key(ts): ts for t_basis in t_bases.values() for ts in t_basis}

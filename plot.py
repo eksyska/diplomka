@@ -353,8 +353,8 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     return fig
 
 
-def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35), title=None, labels=None,
-               share=(None, None), xaxis=True, map="color", ideal=None):
+def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35), title=None, share=(None, None),
+               xaxis=True, map="color", ideal=None):
     """One row of the static ratio figures: the map of the ratios and the P(|z|) and P(arg z) histograms
 
     Args:
@@ -367,7 +367,6 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
         hist_lim (tuple, optional): upper y limits of the histograms (a cut bar gets its height written above).
             Defaults to (3.5, 0.35)
         title (str, optional): title of the map. Defaults to None
-        labels (list, optional): labels of the histograms of sel, for a legend. Defaults to None
         share (tuple, optional): (P(|z|), P(arg z)) axes of another row to share. Defaults to (None, None)
         xaxis (bool, optional): label the x axes (else no tick labels). Defaults to True
         map (str, optional): "color" (density relative to Poisson) or "scatter". Defaults to "color"
@@ -418,8 +417,7 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
         for j, z_i in enumerate(sel):
             if len(z_i):
                 p = np.histogram(f(z_i), bins=edges, density=True)[0]
-                ax_h.stairs(p, edges, color=series[j], label=None if labels is None else labels[j],
-                            **(dict(fill=True, alpha=0.6) if j == 0 else dict(lw=1.2)))
+                ax_h.stairs(p, edges, color=series[j], **(dict(fill=True, alpha=0.6) if j == 0 else dict(lw=1.2)))
                 if p.max() > highest[0]:
                     highest = (p.max(), (edges[p.argmax()] + edges[p.argmax() + 1]) / 2)
 

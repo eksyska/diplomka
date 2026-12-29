@@ -332,7 +332,7 @@ def scan_label(path):
 
 ###################################### PLOTTING ######################################
 
-def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="default", latex=False):
+def plot_grids(grids, titles, show=True, save_path=None, colors="default", latex=False):
     """Heat maps of <|r|> (top row) and -<cos θ> (bottom row) over the (U, g_circ_p) plane, one column per grid
 
     Diverging color scale centered at Poisson, shared by the columns of a row; the references are marked in the colorbars.
@@ -340,7 +340,6 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="
     Args:
         grids (list): (U, g_circ_p, <|r|>, -<cos θ>) tuples from load_grid / load_grid_selected
         titles (list of str): column titles
-        suptitle (str, optional): figure title. Defaults to None
         show (bool, optional): Defaults to True
         save_path (str, optional): file to save the figure to. Defaults to None (not saved)
         colors (str, optional): "default" (matplotlib RdBu_r) or "mycolor" (plot.MYCMAP). Defaults to "default"
@@ -389,9 +388,6 @@ def plot_grids(grids, titles, suptitle=None, show=True, save_path=None, colors="
             a.set_xlabel(r"$U$")
         for a in ax[:, 0]:
             a.set_ylabel(r"$\gamma_+$")
-
-        if suptitle is not None:
-            fig.suptitle(suptitle)
 
         if save_path is not None:
             fig.savefig(save_path, dpi=200)
