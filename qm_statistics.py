@@ -41,8 +41,7 @@ def pool_evals(block_evals):
     return np.concatenate(list(block_evals.values()))
 
 
-def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, slice_by="abs", min_count=200,
-                   mark=None):
+def csr_from_evals(block_evals, csr_func, width=None, step=None, slice_by="abs", min_count=200, mark=None):
     """Complex spacing ratios of every block, pooled; optionally sliced or windowed by eigenvalue size
 
     The ratios are computed on the full spectrum of each block, the slicing comes afterwards.
@@ -50,7 +49,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
     Args:
         block_evals (dict): label -> eigenvalues
         csr_func (callable): eigenvalues -> ratios; for slicing it must accept return_centers=True
-        n_slices (int, optional): # of slices of equal width. Defaults to None (no slicing)
         width (float or str, optional): sliding window width or "auto" (see window_csr). Defaults to None (no window)
         step (float, optional): step of the window center. Defaults to None (width/4)
         slice_by (str, optional): "abs" |λ|, "real" |Re λ| or "rank" of |λ|. Defaults to "abs"
@@ -58,12 +56,11 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         mark (float, optional): also the fraction of |z| < mark per window. Defaults to None
 
     Returns:
-        np.ndarray: pooled ratios (no n_slices, no width)
-        (np.ndarray, list): pooled ratios and slice dicts (n_slices, see slice_csr)
+        np.ndarray: pooled ratios (no width)
         (np.ndarray, dict): pooled ratios and window dict (width, see window_csr)
     """
 
-    sliced = n_slices is not None or width is not None
+    sliced = width is not None
 
     all_ratios = []
     all_centers = []
@@ -96,11 +93,6 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
 
     centers = np.concatenate(all_centers)
 
-    if n_slices is not None:
-        slices = slice_csr(pooled, centers, n_slices, slice_by=slice_by)
-        print_csr_slices(pooled, slices, slice_by=slice_by)
-        return pooled, slices
-
     window = window_csr(pooled, centers, width, step=step, slice_by=slice_by, min_count=min_count, mark=mark)
     print(f"sliding window over {_SLICE_KEYS[slice_by][1]}: width = {window['width']:.4g}, step = {window['step']:.4g}, "
           f"{len(window['center'])} windows, {np.sum(window['n'] >= min_count)} with >= {min_count} ratios")
@@ -127,28 +119,6 @@ SPACING_REF = {
     "GinUE":   (1.0875, 0.6448),
     "Poisson": (4/np.pi, 0.5),
 }
-
-
-def slice_csr(z, centers, n_slices, slice_by="abs"):
-    """Splits the ratios into n_slices slices of equal width in the size of their eigenvalue
-
-    Args:
-        z (complex np.ndarray): complex spacing ratios
-        centers (complex np.ndarray): eigenvalue of each ratio
-        n_slices (int): # of slices
-        slice_by (str, optional): "abs" |λ|, "real" |Re λ| or "rank" of |λ|. Defaults to "abs"
-
-    Returns:
-        list: one dict per slice with keys "range" (lo, hi), "z", "n", "mean_abs", "mean_cos"
-    """
-
-    key = _SLICE_KEYS[slice_by][0](np.asarray(centers))
-    edges = np.linspace(key.min(), key.max(), n_slices + 1)
-
-    # slice index 0 .. n_slices-1, the last edge is included in the last slice
-    idx = np.searchsorted(edges[1:-1], key, side="right")
-
-    return [_slice_dict(z[idx == i], (edges[i], edges[i+1])) for i in range(n_slices)]
 
 
 def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, mark=None):
@@ -247,50 +217,6 @@ def auto_window_width(key, min_count, edge_frac=0.05, n_test=500):
             w_lo = w
 
     return w_hi
-
-
-def _slice_dict(z, rng):
-    """Dict of the ratios of one slice and their statistics
-
-    Args:
-        z (complex np.ndarray): complex spacing ratios
-        rng (tuple): (lo, hi) size range of the slice
-
-    Returns:
-        dict: "range", "z", "n", "mean_abs" <|r|>, "mean_cos" -<cos θ> (np.nan for an empty slice)
-    """
-
-    return {
-        "range": rng,
-        "z": z,
-        "n": len(z),
-        "mean_abs": np.abs(z).mean() if len(z) else np.nan,
-        "mean_cos": -np.cos(np.angle(z)).mean() if len(z) else np.nan,
-    }
-
-
-def print_csr_slices(z, slices, slice_by="abs"):
-    """Prints <|r|> and -<cos θ> per slice, of all ratios and the reference values
-
-    Args:
-        z (complex np.ndarray): all complex spacing ratios
-        slices (list): slice dicts
-        slice_by (str, optional): as in slice_csr. Defaults to "abs"
-    """
-
-    label = _SLICE_KEYS[slice_by][1]
-    print(f"complex spacing ratios sliced by {label} ({len(slices)} slices of equal width)")
-    print(f"{'slice':>7} {label + ' range':>22} {'n':>8} {'<|r|>':>8} {'-<cos th>':>9}")
-
-    for i, s in enumerate(slices):
-        lo, hi = s["range"]
-        rng = f"[{lo:.3f}, {hi:.3f}]"
-        print(f"{i+1:>7} {rng:>22} {s['n']:>8} {s['mean_abs']:>8.4f} {s['mean_cos']:>9.4f}")
-
-    print(f"{'total':>7} {'':>22} {len(z):>8} {np.abs(z).mean():>8.4f} {-np.cos(np.angle(z)).mean():>9.4f}")
-
-    for name, (r_ref, c_ref) in CSR_REF.items():
-        print(f"{name:>7} {'(reference)':>22} {'':>8} {r_ref:>8.4f} {c_ref:>9.4f}")
 
 
 ########################## COMPLEX SPACING RATIOS ##########################
