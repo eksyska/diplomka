@@ -27,7 +27,7 @@ compute_scan = False # run the scan defined in SCAN below (finished points are s
 
 # every figure has its own switch, the scans they draw are listed in evals_dirs
 show_scan_full = True     # <|r|> and -<cos θ> of the full spectrum (CSV files of evals_dirs), one column per scan
-show_scan_selected = False # the same for the frac smallest |λ| (stored eigenvalues)
+show_scan_selected = False # the same from the stored eigenvalues, only the sectors κ in kappas
 
 colors = "mycolor" # "default" (matplotlib RdBu_r) or "mycolor" (as in thesis.tex)
 latex = True # all text of the figures in the LaTeX font of the thesis (needs LaTeX installed)
@@ -37,8 +37,7 @@ evals_dirs = [
     "data/scan_U_gcircp_circulation_L4_N7_J1_gm0.0_evals",
 ]
 
-frac = 1 # show_scan_selected: fraction of the eigenvalues with the smallest |λ| used for the statistics
-min_count = 200 # show_scan_selected: grid points with fewer selected ratios are blank
+min_count = 200 # show_scan_selected: grid points with fewer ratios are blank
 kappas = [0,1] # show_scan_selected: sectors κ to use (None = all); show_scan_full always uses all
 
 
@@ -165,84 +164,32 @@ def load_done_evals(folder, parity_g=None):
 
 ###################################### STATISTICS ######################################
 
-def csr_stats(block_evals, select=None, min_count=1):
+def csr_stats(block_evals, min_count=1):
     """Pooled <|r|> and -<cos θ> of the complex spacing ratios of all blocks of one grid point
-
-    The ratios are computed on the full spectrum of each block, the selection comes afterwards.
 
     Args:
         block_evals (dict): sector label -> eigenvalues
-        select (callable, optional): select(centers, all_evals) -> mask over the eigenvalues of the ratios
-            (see smallest_abs). Defaults to None (all ratios)
-        min_count (int, optional): fewer selected ratios give np.nan. Defaults to 1
+        min_count (int, optional): fewer ratios give np.nan. Defaults to 1
 
     Returns:
-        (float, float, int): <|r|>, -<cos θ>, number of selected ratios
+        (float, float, int): <|r|>, -<cos θ>, number of ratios
     """
 
-    z_all, centers_all = [], []
+    z_all = []
 
     for ev in block_evals.values():
 
         if len(ev) < 3:
             continue
 
-        z, centers = complex_spacing_ratios(ev, return_centers=True)
-        z_all.append(z.ravel())
-        centers_all.append(centers.ravel())
+        z_all.append(complex_spacing_ratios(ev).ravel())
 
     z = np.concatenate(z_all)
-
-    if select is not None:
-        mask = select(np.concatenate(centers_all), pool_evals(block_evals))
-        z = z[mask]
 
     if len(z) < max(min_count, 1):
         return np.nan, np.nan, len(z)
 
     return np.abs(z).mean(), -np.cos(np.angle(z)).mean(), len(z)
-
-
-# selections on the pooled spectrum of a grid point (one |λ| threshold for all blocks); exclude_zero drops the
-# steady state λ = 0 from the centers, it stays a neighbour of the other eigenvalues
-
-ZERO_TOL = 1e-8
-
-
-def smallest_abs(p=0.2, exclude_zero=True):
-    """Selection of the fraction p of the eigenvalues of a grid point with the smallest |λ|"""
-
-    def select(centers, all_evals):
-        mask = np.abs(centers) <= np.quantile(np.abs(all_evals), p)
-        if exclude_zero:
-            mask &= np.abs(centers) > ZERO_TOL
-        return mask
-
-    select.label = rf"${p * 100:g}\%$ smallest $|\lambda|$" # math mode, for matplotlib and LaTeX
-    return select
-
-
-def abs_below(R, exclude_zero=True):
-    """Selection of the eigenvalues with |λ| < R (a fixed R selects different parts of the spectrum at different U)"""
-
-    def select(centers, all_evals):
-        mask = np.abs(centers) < R
-        if exclude_zero:
-            mask &= np.abs(centers) > ZERO_TOL
-        return mask
-
-    select.label = rf"$|\lambda| < {R:g}$"
-    return select
-
-
-def re_window(lo, hi):
-    """Selection of the eigenvalues with lo <= |Re λ| <= hi (same fixed-scale warning as abs_below)"""
-
-    def select(centers, all_evals):
-        return (np.abs(centers.real) >= lo) & (np.abs(centers.real) <= hi)
-
-    select.label = rf"${lo:g} \leq |\mathrm{{Re}}\,\lambda| \leq {hi:g}$"
-    return select
 
 
 ###################################### SCAN ######################################
@@ -350,14 +297,14 @@ def load_grid(path):
     return _to_grid([(float(r["U"]), float(r["g_circ_p"]), float(r["r_mean"]), float(r["cos_mean"])) for r in rows])
 
 
-def load_grid_selected(folder, select=None, min_count=200, kappas=None):
-    """Recomputes <|r|> and -<cos θ> of every stored grid point from a selected part of its spectrum
+def load_grid_selected(folder, min_count=200, kappas=None):
+    """Recomputes <|r|> and -<cos θ> of every stored grid point from its stored eigenvalues (optionally only some
+    sectors κ)
 
     Args:
         folder (str): eigenvalue folder of the scan (evals_dir)
-        select (callable, optional): selection, see csr_stats. Defaults to None (all eigenvalues)
-        min_count (int, optional): grid points with fewer selected ratios are np.nan. Defaults to 200
-        kappas (list of int, optional): sectors κ to use (select works on their pooled spectrum). Defaults to None (all)
+        min_count (int, optional): grid points with fewer ratios are np.nan. Defaults to 200
+        kappas (list of int, optional): sectors κ to use. Defaults to None (all)
 
     Returns:
         (np.ndarray, np.ndarray, np.2darray, np.2darray): as load_grid
@@ -373,7 +320,7 @@ def load_grid_selected(folder, select=None, min_count=200, kappas=None):
             pos = 2 if cfg.N_strong else 1 if cfg.N_weak else 0
             block_evals = {k: ev for k, ev in block_evals.items() if k[pos] in kappas}
 
-        r, c, _ = csr_stats(block_evals, select=select, min_count=min_count)
+        r, c, _ = csr_stats(block_evals, min_count=min_count)
         points.append((params["U"], params["g_circ_p"], r, c))
 
     return _to_grid(points)
@@ -474,5 +421,5 @@ if show_scan_full:
     plot_grids([load_grid(p) for p in csv_paths], [scan_label(p) for p in csv_paths], colors=colors, latex=latex)
 
 if show_scan_selected:
-    grids = [load_grid_selected(d, select=smallest_abs(frac), min_count=min_count, kappas=kappas) for d in evals_dirs]
+    grids = [load_grid_selected(d, min_count=min_count, kappas=kappas) for d in evals_dirs]
     plot_grids(grids, [scan_label(d) for d in evals_dirs], colors=colors, latex=latex)
