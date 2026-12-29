@@ -85,7 +85,7 @@ if symmetric_dissipation:
     
     plot_spectrum(pooled)
 
-    all_z = csr_from_evals(block_evals, complex_spacing_ratios, frac=1) 
+    all_z = csr_from_evals(block_evals, complex_spacing_ratios)
     plot_complex_ratios(all_z)
     
     # test code for comparing evals of full Lindbladian and evals by sectors

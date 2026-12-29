@@ -34,7 +34,7 @@ python3 --version          # otherwise the system python3 is enough (Rocky Linux
 python3 -m venv ~/venv-dipl
 source ~/venv-dipl/bin/activate
 pip install --upgrade pip
-pip install numpy scipy matplotlib pandas qutip
+pip install numpy scipy matplotlib qutip
 ```
 
 ## 3. Uploading the code (from the laptop, PowerShell in the `code` folder)
@@ -203,7 +203,7 @@ python3 --version          # jinak stačí systémový python3 (Rocky Linux 9: 3
 python3 -m venv ~/venv-dipl
 source ~/venv-dipl/bin/activate
 pip install --upgrade pip
-pip install numpy scipy matplotlib pandas qutip
+pip install numpy scipy matplotlib qutip
 ```
 
 ## 3. Nahrání kódu (z notebooku, PowerShell ve složce `code`)
