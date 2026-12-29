@@ -74,21 +74,18 @@ def get_a_i(site, fock_basis):
     return sp.csr_matrix((data, (row, col)), shape=(dim, dim), dtype=complex)
 
 
-def get_bilinear(i, j, fock_basis, state_to_idx=None):
+def get_bilinear(i, j, fock_basis, state_to_idx):
     """Builds a_i^dag a_j in fixed-N Fock basis.
     
     Args:
         i (int): site index (creation operator)
         j (int): site index (annihilation operator)
         fock_basis (list of int tuples): Fock basis states
-        state_to_idx (dict): int -> tuple of ints (dictionary of Fock basis states)
+        state_to_idx (dict): Fock state -> index
 
     Returns:
         sp.csr_matrix: matrix bilinear term    
     """
-
-    if state_to_idx is None:
-        state_to_idx = {s: k for k, s in enumerate(fock_basis)}
 
     dim = len(fock_basis)
     row, col, data = [], [], []

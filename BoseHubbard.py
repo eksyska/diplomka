@@ -262,27 +262,22 @@ class BoseHubbard:
             Liouville symmetry basis matching the chosen mode
         """
 
-        # always with the parity states, build_L_blocks splits by π only where the parity is a symmetry
-        if self.config.N_strong:
-            return build_sym_L_basis(fock_basis, N_pairs=self.N_pairs)
-
-        return build_sym_L_basis(fock_basis)
+        # always with the parity states, build_L_blocks splits by π only where the parity is a symmetry;
+        # N_pairs is used only by the bases by N of the strong N symmetry
+        return build_sym_L_basis(fock_basis, N_pairs=self.N_pairs)
 
 
-    def build_H_fixed_N(self, basis, state_to_idx=None):
+    def build_H_fixed_N(self, basis, state_to_idx):
         """Builds H on one fixed-N basis (built from bilinears a_i^dag a_j)
         
         Args:
             basis (list of int tuples): Fock basis for fixed N
-            state_to_idx (dict): Fock state -> index. Defaults to None
+            state_to_idx (dict): Fock state -> index
                     
         Returns:
             np.csr_matrix: matrix Hamiltonian representation"""
 
         L, J, U, N = self.L, self.J, self.U, self.N
-
-        if state_to_idx is None:
-            state_to_idx = {s: k for k, s in enumerate(basis)}
 
         dim = len(basis)
 
@@ -298,20 +293,18 @@ class BoseHubbard:
         return H + sp.diags(diag_vals, dtype=complex, format='csr')
     
 
-    def build_jump_ops_fixed_N(self, basis, state_to_idx=None):
+    def build_jump_ops_fixed_N(self, basis, state_to_idx):
         """Builds N-conserving jump operators for one fixed-N basis
         
         Args:
             basis (list of int tuples): Fock basis for fixed N
-            state_to_idx (dict): Fock state -> index. Defaults to None
+            state_to_idx (dict): Fock state -> index
             
         Returns:
             list of np.2darrays: list of jump operators on all sites
         """
         
         L, N = self.L, self.N
-        if state_to_idx is None:
-            state_to_idx = {s: k for k, s in enumerate(basis)}
 
         gamma = list(self.gamma)
         for idx in self.config.zero_gamma_idx:

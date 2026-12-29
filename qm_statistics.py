@@ -76,10 +76,6 @@ def csr_from_evals(block_evals, width=None, step=None, slice_by="abs", min_count
     pooled = np.concatenate(all_ratios)
 
     if not sliced:
-
-        print(f"pooled <|r|> = {np.abs(pooled).mean():.4f}")
-        print(f"pooled -<cos(arg(z))> = {-np.cos(np.angle(pooled)).mean():.4f}")
-
         return pooled
 
     centers = np.concatenate(all_centers)

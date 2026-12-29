@@ -175,16 +175,7 @@ def csr_stats(block_evals, min_count=1):
         (float, float, int): <|r|>, -<cos θ>, number of ratios
     """
 
-    z_all = []
-
-    for ev in block_evals.values():
-
-        if len(ev) < 3:
-            continue
-
-        z_all.append(complex_spacing_ratios(ev).ravel())
-
-    z = np.concatenate(z_all)
+    z = csr_from_evals(block_evals)
 
     if len(z) < max(min_count, 1):
         return np.nan, np.nan, len(z)

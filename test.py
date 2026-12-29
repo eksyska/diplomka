@@ -72,6 +72,8 @@ pooled = pool_evals(block_evals)
 plot_spectrum(pooled)
 
 all_z = csr_from_evals(block_evals)
+print(f"pooled <|r|> = {np.abs(all_z).mean():.4f}")
+print(f"pooled -<cos(arg(z))> = {-np.cos(np.angle(all_z)).mean():.4f}")
 plot_complex_ratios(all_z)
 
 # test code for comparing evals of full Lindbladian and evals by sectors

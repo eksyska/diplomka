@@ -819,8 +819,7 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
 
         # curves over the window position: the mean of d sqrt(ρ) (window_csr) and <s²> with unit mean in the window
         for i, ((w, name), sc) in enumerate(zip(curves, scale)):
-            lo = np.searchsorted(w["key"], w["center"] - w["width"] / 2, side="left")
-            hi = np.searchsorted(w["key"], w["center"] + w["width"] / 2, side="right")
+            lo, hi = _window_range(w, 1, w["center"])
             cs = np.concatenate([[0.0], np.cumsum(w["z"]**2)])
             with np.errstate(invalid="ignore", divide="ignore"):
                 s2 = (cs[hi] - cs[lo]) / (hi - lo) / w["mean_abs"]**2
@@ -857,8 +856,7 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
         samples = []
         for (c, _), sc in zip(curves, scale):
             if windowed:
-                lo = np.searchsorted(c["key"] * sc, pos - sc * c["width"] / 2, side="left")
-                hi = np.searchsorted(c["key"] * sc, pos + sc * c["width"] / 2, side="right")
+                lo, hi = _window_range(c, sc, pos)
                 c = c["z"][lo:hi] / c["z"][lo:hi].mean() if hi > lo else c["z"][:0]
             samples.append(np.sort(np.asarray(c)))
 
@@ -880,8 +878,7 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
         ax_h.set_title("unfolded NN spacings of the window" +
                        (f", highest bar {top_bar:.2g} (cut off)" if top_bar > ax_h.get_ylim()[1] else ""), fontsize=9)
 
-        lo = np.searchsorted(s_norm["key"], pos - s_norm["width"] / 2, side="left")
-        hi = np.searchsorted(s_norm["key"], pos + s_norm["width"] / 2, side="right")
+        lo, hi = _window_range(s_norm, 1, pos)
         highlight.set_data(ev.real[lo:hi], ev.imag[lo:hi])
 
         for b in bands:
