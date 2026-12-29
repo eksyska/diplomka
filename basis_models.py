@@ -2,8 +2,6 @@ import numpy as np
 import scipy.sparse as sp
 import itertools
 
-from math_funcs import *
-
 
 
 ###################################### STATE CLASSES ######################################

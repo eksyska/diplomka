@@ -1,8 +1,6 @@
 import time
 from qm_statistics import *
 from plot import *
-from basis_models import *
-from models import *
 from models_old import *
 from outputs import *
 from param_diag import *

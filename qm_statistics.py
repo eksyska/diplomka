@@ -1,10 +1,9 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
-from scipy import stats, spatial, special
+from scipy import stats, special
 
 from math_funcs import *
-from models import *
 from outputs import *
 
 ########################## BLOCK SPLITTING ##########################

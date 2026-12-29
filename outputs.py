@@ -1,8 +1,6 @@
 import numpy as np
 import os
 import ast
-from models import *
-from basis_models import *
 
 
 ###################################### EIGENVALUE STORAGE ######################################

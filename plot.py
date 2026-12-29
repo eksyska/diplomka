@@ -2,7 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from qm_statistics import *
 from datetime import datetime
-from scipy.stats import gaussian_kde
 from scipy import ndimage
 from matplotlib.widgets import Slider
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
