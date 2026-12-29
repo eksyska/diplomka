@@ -15,11 +15,7 @@ def uniform_fixed_points(g, det_tilde, kappa, f):
 
 
 def cutoff_report(L, N, J, U, driving, gamma, n_cut=None):
-    """Checks whether the Fock cutoff can hold the state the parameters ask for
-
-    The drive is scaled as f*sqrt(N) and g = U*N is held fixed, so the classical density
-    n = |z|^2 corresponds to a mean site occupation <n_i> = N * n. The basis, however, is
-    cut at sum_i n_i <= n_cut. If L * N * n exceeds n_cut, the computed spectrum is not the faithful spectrum of the model.
+    """Prints the classical fixed points and whether the state (L N n bosons) fits under the cutoff n_cut
 
     Args:
         L, N, J, U, driving: as in BoseHubbard
@@ -37,7 +33,7 @@ def cutoff_report(L, N, J, U, driving, gamma, n_cut=None):
 
     g = 2.0 * U                     
     det_tilde = det + b * J + U / N
-    kappa = gamma[0] - (gamma[1] if len(gamma) > 1 else 0.0)  # Warning! This kappa is not the same as the kappa in the symmetry sector labels, which is a quasimomentum index.
+    kappa = gamma[0] - (gamma[1] if len(gamma) > 1 else 0.0)  # loss - gain, not the sector label κ
 
     n_cl = uniform_fixed_points(g, det_tilde, kappa, f)
     n_site = N * n_cl.max()

@@ -1,14 +1,11 @@
 import numpy as np
 import scipy.sparse as sp
 
-from math_funcs import *
-from basis_models import *
-
 
 ###################################### LINDBLADIAN BUILDING ######################################    
 
 def build_full_liouvillian(H, jump_ops):
-    """Builds sparse dim^2 Liouvillian superoperator (column-major density matrix convention).
+    """Builds sparse dim^2 Liouvillian superoperator (row-major vectorization of the density matrix).
 
     Args:
         H (np.2darray): Hamiltonian matrix
@@ -54,8 +51,7 @@ def get_a_i(site, fock_basis):
 
     dim = len(fock_basis)
     state_to_idx = {state: i for i, state in enumerate(fock_basis)}
-    
-    # sparse matrix initialization
+
     row, col, data = [], [], []
     
     for idx, state in enumerate(fock_basis):
@@ -78,21 +74,18 @@ def get_a_i(site, fock_basis):
     return sp.csr_matrix((data, (row, col)), shape=(dim, dim), dtype=complex)
 
 
-def get_bilinear(i, j, fock_basis, state_to_idx=None):
+def get_bilinear(i, j, fock_basis, state_to_idx):
     """Builds a_i^dag a_j in fixed-N Fock basis.
     
     Args:
         i (int): site index (creation operator)
         j (int): site index (annihilation operator)
         fock_basis (list of int tuples): Fock basis states
-        state_to_idx (dict): int -> tuple of ints (dictionary of Fock basis states)
+        state_to_idx (dict): Fock state -> index
 
     Returns:
         sp.csr_matrix: matrix bilinear term    
     """
-
-    if state_to_idx is None:
-        state_to_idx = {s: k for k, s in enumerate(fock_basis)}
 
     dim = len(fock_basis)
     row, col, data = [], [], []
@@ -115,44 +108,3 @@ def get_bilinear(i, j, fock_basis, state_to_idx=None):
             data.append(np.sqrt(s[j]) * np.sqrt(s[i] + 1))
 
     return sp.csr_matrix((data, (row, col)), shape=(dim, dim), dtype=complex)
-
-
-def ss_to_density_matrix(sym_state_l, fock_basis):
-    """Expands symmetrical Liovillian state to density matrix in Fock basis.
-    
-    Args:
-        sym_state_l (SymStateL): translation and parity symmetrical Liouvillian state
-        fock_basis (list of int tuples): Fock basis states
-
-    Returns:
-        np.2darray: density matrix in Fock basis
-    """
-
-    dim = len(fock_basis)
-    fock_to_idx = {state: i for i, state in enumerate(fock_basis)}
-    
-    # empty density matrix
-    rho = np.zeros((dim, dim), dtype=complex)
-    
-    # iterate through individual Liouvillian states inside the symmetrical Liouvillian state
-    for state_l, coeff_l in zip(sym_state_l.states, sym_state_l.coeffs):
-        
-        # build ket vector in Fock basis
-        ket_vec = np.zeros(dim, dtype=complex)
-        for f_state, coeff_k in zip(state_l.ket.fock_states, state_l.ket.coeffs):
-            ket_vec[fock_to_idx[f_state]] += coeff_k
-            
-        # build bra vector in Fock basis
-        bra_vec = np.zeros(dim, dtype=complex)
-        for f_state, coeff_b in zip(state_l.bra.fock_states, state_l.bra.coeffs):
-            bra_vec[fock_to_idx[f_state]] += np.conj(coeff_b)
-            
-        # outer product |ket><bra| (bra_vec is already conjugated)
-        rho += coeff_l * np.outer(ket_vec, bra_vec)
-        
-    # normalization
-    norm = np.sqrt(np.sum(np.conj(rho) * rho))
-    if norm > 1e-12:
-        rho /= norm
-        
-    return rho

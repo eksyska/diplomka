@@ -1,7 +1,6 @@
 import numpy as np
 import scipy.sparse as sp
 
-from math_funcs import *
 from basis_models import *
 from models import *
 
@@ -14,10 +13,8 @@ class BoseHubbard:
                 N_pairs=None, M_list=None, kappa_list=None, pi_list=None, n_cut=None): 
         """
         Args:
-            N (int): the semiclassical parameter, 1/hbar_eff. It sets the scaling of the
-                Hamiltonian (U/N, f*sqrt(N)) and nothing else.
-            n_cut (int, optional): total-boson cutoff of the Fock basis, sum_i n_i <= n_cut.
-                Kept separate from N: the mean occupation the parameters ask for <n_i> = N * |z|^2. See cutoff_report.
+            N (int): semiclassical parameter 1/hbar_eff, only scales U/N and f*sqrt(N)
+            n_cut (int, optional): total-boson cutoff of the Fock basis, sum_i n_i <= n_cut. Defaults to N
             n_local_max (int): per-site cutoff of the Fock basis.
         """
         self.L = L
@@ -35,12 +32,6 @@ class BoseHubbard:
         self.kappa_list = kappa_list
         self.pi_list = pi_list
 
-
-    def build_basis(self, fixed_N=False):
-        """Builds the Fock basis. Uses self.n_cut as the total-boson cutoff and self.n_local_max as the per-site cutoff.
-        """
-
-        return build_bose_basis(self.L, self.N, self.n_cut, fixed_N=fixed_N, n_local_max=self.n_local_max)
 
     def build_H(self, fock_basis):
         """Builds Bose-Hubbard Hamiltonian in Fock basis
@@ -60,14 +51,12 @@ class BoseHubbard:
 
         dim = len(fock_basis)
         
-        # initialize empty Hamiltonian matrix
         H = sp.csr_matrix((dim, dim), dtype=complex)
 
-        # build all a_i once
         a_list = [get_a_i(i, fock_basis) for i in range(L)]
 
         # hopping: -J * (a_i^dagger a_j + a_j^dagger a_i)
-        # L >= 3 has L bonds; L = 2 has a single bond (i -> i+1 would count it twice), L = 1 has none
+        # L bonds for L >= 3, one for L = 2, none for L = 1
         n_bonds = L if L > 2 else L - 1
 
         for i in range(n_bonds):
@@ -99,11 +88,8 @@ class BoseHubbard:
     
 
     def build_jump_ops(self, fock_basis):
-        """Builds jump operators in Fock basis
-
-        Implements
-        sum_i ( g_loss D[a_i] + g_pump D[a_i^dag] + g_deph D[n_i] + g_circ/N D[a_i^dag a_j] + g_bpl/N D[c_ij]) rho.
-        The rates are read from self.gamma in this order: gamma = (g_loss, g_pump, g_deph, g_circ, g_bpl)
+        """Builds jump operators in Fock basis, rates self.gamma = (g_loss, g_pump, g_deph, g_circ_p, g_circ_m, g_bpl),
+        the last three divided by N
 
         Returns:
             list of np.2darrays: list of jump operators on all sites
@@ -144,22 +130,19 @@ class BoseHubbard:
 
     
     def build_L_blocks(self, fock_basis, sym_basis_L):
-        """
-        Builds Liouvillian blocks in symmetry subspaces labeled M, kappa, pi.
+        """Builds Liouvillian blocks in the symmetry sectors ([M or N_i, N_j,] kappa[, pi])
 
         Args:
             fock_basis (list of int tuples): Fock basis states
             sym_basis_L (list of SymStateL): Liouvillian translation and parity symmetric basis states
-            H_fock (np.2darray): Hamiltonian in Fock basis
-            jump_ops_fock (np.2darray): jump operators in Fock basis
+
+        Returns:
+            dict: sector label -> block matrix
         """
 
         config = self.config
 
-        # The reflection parity (site i -> L-1-i) is a symmetry of the Hamiltonian, of the on-site jumps and of the bond
-        # phase locking (its jump operator only changes sign). It exchanges the directed circulations plus and minus,
-        # so it is a symmetry also of a config without it (has_parity) if γ+ = γ- (e.g. both zero). Then the sectors
-        # κ = 0 (and κ = L/2) split into π = ±1: a block left whole would hold two independent spectra.
+        # the parity swaps the two circulations: a symmetry with has_parity or γ+ = γ-, κ = 0 (and L/2) then split by π
         gamma = [0 if i in config.zero_gamma_idx else g for i, g in enumerate(self.gamma)]
         parity = config.has_parity or gamma[3] == gamma[4]
 
@@ -181,10 +164,6 @@ class BoseHubbard:
             M_list = self.M_list if given(self.M_list) else np.arange(-self.n_cut, self.n_cut + 1)
             M_set = set(M_list)
 
-        N_pair_set = None
-        if config.N_strong and given(self.N_pairs):
-            N_pair_set = {(int(a), int(b)) for a, b in self.N_pairs}
-
         sectors = {}
 
         # select wanted sectors
@@ -199,14 +178,9 @@ class BoseHubbard:
             if config.N_weak and ss_L.M not in M_set:
                 continue
 
-            if N_pair_set is not None and (ss_L.N_i, ss_L.N_j) not in N_pair_set:
-                continue
-
             key = []
             if config.N_weak:
                 key.append(ss_L.M)
-            elif config.N_strong:
-                key.extend((ss_L.N_i, ss_L.N_j))
             key.append(ss_L.kappa)
             if parity:
                 key.append(ss_L.pi)
@@ -248,17 +222,15 @@ class BoseHubbard:
 
 
     def _needed_N(self):
-        """Proccesses N pairs needed in case of strong symmetry
+        """N values needed for the strong N symmetry: those in N_pairs, else 0 .. n_cut
 
         Returns:
-            list of ints: required N pairs to compute
+            list of ints: N values
         """
 
-        # N_pairs passed as parameter -> sort them
         if self.N_pairs is not None and len(self.N_pairs) > 0:
             return sorted({int(n) for pair in self.N_pairs for n in pair})
 
-        # else all N pairs
         return list(range(self.n_cut + 1))
 
     def build_basis_by_N(self):
@@ -270,10 +242,6 @@ class BoseHubbard:
 
         ns = self._needed_N()
 
-        if self.n_local_max is not None and self.n_local_max < max(ns):
-            print(f"[basis] warning: n_local_max={self.n_local_max} < max N={max(ns)}, "
-                  f"fixed-N bases are truncated (same truncation as the full-basis path)")
-            
         bases = {}
         for n in ns:
 
@@ -294,28 +262,22 @@ class BoseHubbard:
             Liouville symmetry basis matching the chosen mode
         """
 
-        # always with the parity states: they only rotate the basis inside the sectors κ = 0 (and κ = L/2), so one basis
-        # serves all rates, build_L_blocks splits these sectors by π where the parity is a symmetry
-        if self.config.N_strong:
-            return build_sym_L_basis(fock_basis, N_pairs=self.N_pairs)
-
-        return build_sym_L_basis(fock_basis)
+        # always with the parity states, build_L_blocks splits by π only where the parity is a symmetry;
+        # N_pairs is used only by the bases by N of the strong N symmetry
+        return build_sym_L_basis(fock_basis, N_pairs=self.N_pairs)
 
 
-    def build_H_fixed_N(self, basis, state_to_idx=None):
+    def build_H_fixed_N(self, basis, state_to_idx):
         """Builds H on one fixed-N basis (built from bilinears a_i^dag a_j)
         
         Args:
             basis (list of int tuples): Fock basis for fixed N
-            state_to_idx (dict): int -> tuple of ints (dictionary of Fock basis states). Defaults to None
+            state_to_idx (dict): Fock state -> index
                     
         Returns:
             np.csr_matrix: matrix Hamiltonian representation"""
 
         L, J, U, N = self.L, self.J, self.U, self.N
-
-        if state_to_idx is None:
-            state_to_idx = {s: k for k, s in enumerate(basis)}
 
         dim = len(basis)
 
@@ -331,20 +293,18 @@ class BoseHubbard:
         return H + sp.diags(diag_vals, dtype=complex, format='csr')
     
 
-    def build_jump_ops_fixed_N(self, basis, state_to_idx=None):
+    def build_jump_ops_fixed_N(self, basis, state_to_idx):
         """Builds N-conserving jump operators for one fixed-N basis
         
         Args:
             basis (list of int tuples): Fock basis for fixed N
-            state_to_idx (dict): int -> tuple of ints (dictionary of Fock basis states)
+            state_to_idx (dict): Fock state -> index
             
         Returns:
             list of np.2darrays: list of jump operators on all sites
         """
         
         L, N = self.L, self.N
-        if state_to_idx is None:
-            state_to_idx = {s: k for k, s in enumerate(basis)}
 
         gamma = list(self.gamma)
         for idx in self.config.zero_gamma_idx:

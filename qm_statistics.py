@@ -1,11 +1,8 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
-from scipy import stats, spatial, special
+from scipy import stats, special
 
-from math_funcs import *
-from math_funcs import _ALL
-from models import *
 from outputs import *
 
 ########################## BLOCK SPLITTING ##########################
@@ -15,8 +12,7 @@ def evals_from_blocks(blocks, save_path=None):
 
     Args:
         blocks (dict): label -> np.ndarray block matrix
-        save_path (str, optional): .npz file to store the eigenvalues with their block labels to
-            (see save_block_evals, load with load_block_evals). Defaults to None (not stored)
+        save_path (str, optional): .npz file for the eigenvalues (see save_block_evals). Defaults to None (not stored)
 
     Returns:
         dict: label -> np.ndarray eigenvalues
@@ -41,45 +37,28 @@ def pool_evals(block_evals):
         np.ndarray: concatenated eigenvalues
     """
 
-    # dict -> list -> concatenate
     return np.concatenate(list(block_evals.values()))
 
 
-def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, slice_by="abs", min_count=200, frac=None,
-                   include_start=False, mark=None):
-    """Compute complex spacing ratios separately per block and pool results
+def csr_from_evals(block_evals, width=None, step=None, slice_by="abs", min_count=200, mark=None):
+    """Complex spacing ratios of every block, pooled; optionally sliced or windowed by eigenvalue size
 
-    The ratios are always computed on the full block spectrum, the selection by frac and the slicing / windowing
-    are done afterwards according to the size of the eigenvalue each ratio was computed for
+    The ratios are computed on the full spectrum of each block, the slicing comes afterwards.
 
     Args:
         block_evals (dict): label -> eigenvalues
-        csr_func (callable): function that takes eigenvalues and returns complex spacing ratios,
-            for slicing it has to accept return_centers=True and return (ratios, centers)
-        n_slices (int, optional): number of eigenvalue slices of equal width. Defaults to None (no slicing)
-        width (float or str, optional): width of the sliding window, "auto" to choose it from min_count (see window_csr). Defaults to None (no window)
-        step (float, optional): step of the sliding window center. Defaults to None (width/4)
-        slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ|
-            (see _SLICE_KEYS). Defaults to "abs"
-        min_count (int, optional): required number of ratios in a window, windows with fewer give np.nan. Defaults to 200
-        frac (float, optional): keep only the ratios of the smallest frac (0-1] of eigenvalues by slice_by size
-            (over all blocks together), applied before slicing / windowing. Defaults to None (all ratios)
-        include_start (bool, optional): the first window starts at the smallest eigenvalue size (the steady state)
-            and width="auto" makes it hold min_count ratios too (see window_csr). Defaults to False
-        mark (float, optional): the window dict also gets the fraction of ratios with |z| < mark in every window
-            (see window_csr). Defaults to None
+        width (float or str, optional): sliding window width or "auto" (see window_csr). Defaults to None (no window)
+        step (float, optional): step of the window center. Defaults to None (width/4)
+        slice_by (str, optional): "abs" |λ|, "real" |Re λ| or "rank" of |λ|. Defaults to "abs"
+        min_count (int, optional): windows with fewer ratios give np.nan. Defaults to 200
+        mark (float, optional): also the fraction of |z| < mark per window. Defaults to None
 
     Returns:
-        np.ndarray: pooled complex spacing ratios (if neither n_slices nor width is given)
-        (np.ndarray, list): pooled ratios and list of slice dicts (see slice_csr) (if n_slices is given)
-        (np.ndarray, dict): pooled ratios and window dict (see window_csr) (if width is given)
+        np.ndarray: pooled ratios (no width)
+        (np.ndarray, dict): pooled ratios and window dict (width, see window_csr)
     """
 
-    if n_slices is not None and width is not None:
-        raise ValueError("give either n_slices or width, not both")
-
-    sliced = n_slices is not None or width is not None
-    need_centers = sliced or frac is not None
+    sliced = width is not None
 
     all_ratios = []
     all_centers = []
@@ -89,49 +68,19 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
         if len(evals) < 3:
             continue
 
-        if not need_centers:
-            # compute statistics for all evals in a block together
-            result = csr_func(evals)
-            ratios = (result[0] if isinstance(result, tuple) else result).ravel()
-
-        else:
-            # keep the eigenvalue of each ratio for the selection / slicing
-            ratios, centers = csr_func(evals, return_centers=True)
-            ratios = ratios.ravel()
-            all_centers.append(centers.ravel())
-
-        all_ratios.append(ratios)
-
-    if not all_ratios:
-        raise ValueError("no blocks with at least 3 eigenvalues")
+        # keep the eigenvalue of each ratio for the slicing / windowing
+        ratios, centers = complex_spacing_ratios(evals, return_centers=True)
+        all_ratios.append(ratios.ravel())
+        all_centers.append(centers.ravel())
 
     pooled = np.concatenate(all_ratios)
 
-    if frac is not None:
-        centers = np.concatenate(all_centers)
-        key = _SLICE_KEYS[slice_by][0](centers)
-        cutoff = np.quantile(key, frac)
-        keep = key <= cutoff
-        print(f"keeping ratios of the smallest {frac:.0%} of {_SLICE_KEYS[slice_by][1]} "
-              f"(<= {cutoff:.4g}): {keep.sum()} of {len(pooled)}")
-        pooled, all_centers = pooled[keep], [centers[keep]]
-
     if not sliced:
-
-        print(f"pooled <|r|> = {np.abs(pooled).mean():.4f}")
-        print(f"pooled -<cos(arg(z))> = {-np.cos(np.angle(pooled)).mean():.4f}")
-
         return pooled
 
     centers = np.concatenate(all_centers)
 
-    if n_slices is not None:
-        slices = slice_csr(pooled, centers, n_slices, slice_by=slice_by)
-        print_csr_slices(pooled, slices, slice_by=slice_by)
-        return pooled, slices
-
-    window = window_csr(pooled, centers, width, step=step, slice_by=slice_by, min_count=min_count,
-                        include_start=include_start, mark=mark)
+    window = window_csr(pooled, centers, width, step=step, slice_by=slice_by, min_count=min_count, mark=mark)
     print(f"sliding window over {_SLICE_KEYS[slice_by][1]}: width = {window['width']:.4g}, step = {window['step']:.4g}, "
           f"{len(window['center'])} windows, {np.sum(window['n'] >= min_count)} with >= {min_count} ratios")
     print(f"pooled <|r|> = {np.abs(pooled).mean():.4f}")
@@ -139,8 +88,7 @@ def csr_from_evals(block_evals, csr_func, n_slices=None, width=None, step=None, 
     return pooled, window
 
 
-# "rank" is the fraction of eigenvalues with a smaller |λ| (0 to 1): a window of fixed width holds the same number
-# of ratios everywhere, and spectra of different shapes (data vs GinUE disk) become comparable along the axis
+# "rank": fraction of eigenvalues with a smaller |λ| (0 to 1), a window of fixed width holds as many ratios everywhere
 _SLICE_KEYS = {
     "abs":  (lambda x: np.abs(x),      "|lam|"),
     "real": (lambda x: np.abs(x.real), "|Re lam|"),
@@ -153,72 +101,31 @@ CSR_REF = {
     "Poisson": (2/3, 0.0),
 }
 
-# reference values (<s^2>, <d sqrt(ρ)>) of the unfolded NN spacings (see normalized_nn_spacings): the second moment
-# of the spacing with unit mean and the mean NN distance in units of the local mean level distance
+# reference values (<s^2>, <d sqrt(ρ)>) of the unfolded NN spacings (see normalized_nn_spacings)
 SPACING_REF = {
     "GinUE":   (1.0875, 0.6448),
     "Poisson": (4/np.pi, 0.5),
 }
 
 
-def slice_csr(z, centers, n_slices, slice_by="abs"):
-    """Split complex spacing ratios into slices by the size of the eigenvalue they belong to,
-    the interval (min, max) of eigenvalue sizes is divided into n_slices slices of equal width
+def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, mark=None):
+    """<|r|> and -<cos θ> in a sliding window of eigenvalue sizes, centers from the smallest to the largest size
+
+    z can also be unfolded NN spacings (normalized_nn_spacings(..., normalize=False)): "mean_abs" is then their mean.
 
     Args:
         z (complex np.ndarray): complex spacing ratios
-        centers (complex np.ndarray): eigenvalue for which each ratio was computed (same length as z)
-        n_slices (int): number of eigenvalue slices
-        slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ|.
-            Defaults to "abs"
-
-    Returns:
-        list: one dict per slice with keys "range" (lo, hi), "z", "n", "mean_abs", "mean_cos"
-    """
-
-    key = _SLICE_KEYS[slice_by][0](np.asarray(centers))
-    edges = np.linspace(key.min(), key.max(), n_slices + 1)
-
-    # slice index 0 .. n_slices-1, the last edge is included in the last slice
-    idx = np.searchsorted(edges[1:-1], key, side="right")
-
-    return [_slice_dict(z[idx == i], (edges[i], edges[i+1])) for i in range(n_slices)]
-
-
-def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, include_start=False,
-               mark=None):
-    """Statistics of complex spacing ratios in a sliding window of eigenvalue sizes
-
-    The window [c - width/2, c + width/2] is moved with its center c from the smallest
-    (+ width/2 with include_start) to the largest eigenvalue size, in each position <|r|> and -<cos θ>
-    are computed from the ratios whose eigenvalue lies in the window
-
-    The unfolded NN spacings d sqrt(ρ) (normalized_nn_spacings(..., normalize=False)) can be given instead of the
-    ratios, "mean_abs" is then their mean in the window (0.5 for Poisson, 0.6448 for GinUE) and "mean_cos" has
-    no meaning; plot_NN_spacings shows the spacing distribution of the windows
-
-    Args:
-        z (complex np.ndarray): complex spacing ratios
-        centers (complex np.ndarray): eigenvalue for which each ratio was computed (same length as z)
-        width (float or str): window width, "auto" for the smallest width with at least min_count
-            ratios in every window of the spectrum bulk (see auto_window_width)
+        centers (complex np.ndarray): eigenvalue of each ratio
+        width (float or str): window width, or "auto" (see auto_window_width)
         step (float, optional): step of the window center. Defaults to None (width/4)
-        slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|, "rank" for the rank of |λ|.
-            Defaults to "abs"
+        slice_by (str, optional): "abs" |λ|, "real" |Re λ| or "rank" of |λ|. Defaults to "abs"
         min_count (int, optional): windows with fewer ratios give np.nan. Defaults to 200
-        edge_frac (float, optional): fraction of ratios at the spectrum edges ignored by width="auto"
-            (only at the upper edge with include_start). Defaults to 0.05
-        include_start (bool, optional): the first window is [smallest size, smallest size + width] instead of being
-            centered at the smallest size, so it contains the steady state, and width="auto" makes it hold min_count
-            ratios too (much wider windows, the spectrum is sparse there). Defaults to False
-        mark (float, optional): also compute the fraction of ratios with |z| < mark in every window
-            (Poisson gives mark^2, GinUE nearly 0). Defaults to None
+        edge_frac (float, optional): edge fraction ignored by width="auto". Defaults to 0.05
+        mark (float, optional): also the fraction of |z| < mark per window. Defaults to None
 
     Returns:
-        dict: "center" window centers, "n" number of ratios, "mean_abs" <|r|>, "mean_cos" -<cos θ> (arrays),
-            "width", "step", "slice_by", "key_max" largest eigenvalue size (for a normalized x axis),
-            "key", "z", "evals" eigenvalue sizes, ratios and their eigenvalues sorted by size (to select the ratios of any window),
-            "mark" and "frac_mark" the fraction of |z| < mark per window (None without mark)
+        dict: "center", "n", "mean_abs", "mean_cos" (per window), "width", "step", "slice_by", "key_max" (largest size),
+            "key", "z", "evals" (sizes, ratios, eigenvalues sorted by size), "mark", "frac_mark" (None without mark)
     """
 
     key = _SLICE_KEYS[slice_by][0](np.asarray(centers))
@@ -226,7 +133,7 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
     key = key[order]
 
     if width == "auto":
-        width = auto_window_width(key, min_count, edge_frac=edge_frac, include_start=include_start)
+        width = auto_window_width(key, min_count, edge_frac=edge_frac)
 
     if step is None:
         step = width / 4
@@ -235,9 +142,8 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
     cs_abs = np.concatenate([[0.0], np.cumsum(np.abs(z[order]))])
     cs_cos = np.concatenate([[0.0], np.cumsum(-np.cos(np.angle(z[order])))])
 
-    # without include_start the first window is centered at the smallest size, half of it lies outside the spectrum
-    start = key[0] + width/2 if include_start else key[0]
-    mid = np.arange(start, key[-1] + step/2, step)
+    # the first window is centered at the smallest size
+    mid = np.arange(key[0], key[-1] + step/2, step)
     lo = np.searchsorted(key, mid - width/2, side="left")
     hi = np.searchsorted(key, mid + width/2, side="right")
     n = hi - lo
@@ -262,19 +168,16 @@ def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge
             "mark": mark, "frac_mark": frac_mark}
 
 
-def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=False):
-    """Smallest window width such that every window centered in the spectrum bulk contains at least min_count ratios
+def auto_window_width(key, min_count, edge_frac=0.05, n_test=500):
+    """Smallest window width with at least min_count ratios in every window centered in the bulk
 
-    The bulk is the range between the edge_frac/2 and 1 - edge_frac/2 quantiles of the eigenvalue sizes,
-    windows centered at the sparse spectrum edges are not required to be full (they get np.nan in window_csr)
+    The bulk lies between the edge_frac/2 and 1 - edge_frac/2 quantiles of the sizes.
 
     Args:
         key (np.ndarray): sorted eigenvalue sizes of the ratios
-        min_count (int): required number of ratios in a window
-        edge_frac (float, optional): fraction of ratios at the spectrum edges that is ignored. Defaults to 0.05
+        min_count (int): required # of ratios in a window
+        edge_frac (float, optional): fraction of ratios at the edges that is ignored. Defaults to 0.05
         n_test (int, optional): # of tested window centers. Defaults to 500
-        include_start (bool, optional): the lower edge is not ignored, the first window [key[0], key[0] + width]
-            (as in window_csr with include_start) and all windows up to the upper edge have to be full. Defaults to False
 
     Returns:
         float: window width
@@ -284,15 +187,14 @@ def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=
         raise ValueError(f"only {len(key)} ratios in total, less than min_count = {min_count}")
 
     q_lo, q_hi = np.quantile(key, [edge_frac/2, 1 - edge_frac/2])
+    mid = np.linspace(q_lo, q_hi, n_test)
 
     def fewest(w):
-        # with include_start the tested centers begin at the center of the first window, which depends on w
-        mid = np.linspace(key[0] + w/2 if include_start else q_lo, q_hi, n_test)
         lo = np.searchsorted(key, mid - w/2, side="left")
         hi = np.searchsorted(key, mid + w/2, side="right")
         return (hi - lo).min()
 
-    # the count only grows with the width -> bisection, a window of twice the full range always contains everything
+    # bisection: the count grows with the width, twice the full range holds everything
     w_lo, w_hi = 0.0, 2 * (key[-1] - key[0])
     for _ in range(50):
         w = (w_lo + w_hi) / 2
@@ -304,68 +206,23 @@ def auto_window_width(key, min_count, edge_frac=0.05, n_test=500, include_start=
     return w_hi
 
 
-def _slice_dict(z, rng):
-    """Builds dictionary of complex spacing ratios of one slice together with their statistics
-
-    Args:
-        z (complex np.ndarray): complex spacing ratios
-        rng (tuple): (lo, hi) eigenvalue size range of the slice
-
-    Returns:
-        dict: "range" (lo, hi), "z" ratios, "n" number of ratios, "mean_abs" <|r|>, "mean_cos" -<cos(arg z)> (both np.nan for an empty slice)
-    """
-
-    return {
-        "range": rng,
-        "z": z,
-        "n": len(z),
-        "mean_abs": np.abs(z).mean() if len(z) else np.nan,
-        "mean_cos": -np.cos(np.angle(z)).mean() if len(z) else np.nan,
-    }
-
-
-def print_csr_slices(z, slices, slice_by="abs"):
-    """Print a table of <|r|> and -<cos th> per slice together with the total and reference values
-
-    Args:
-        z (complex np.ndarray): all complex spacing ratios
-        slices (list): slice dicts
-        slice_by (str, optional): eigenvalue size measure, "abs" for |λ|, "real" for |Re λ|. Defaults to "abs"
-    """
-
-    label = _SLICE_KEYS[slice_by][1]
-    print(f"complex spacing ratios sliced by {label} ({len(slices)} slices of equal width)")
-    print(f"{'slice':>7} {label + ' range':>22} {'n':>8} {'<|r|>':>8} {'-<cos th>':>9}")
-
-    for i, s in enumerate(slices):
-        lo, hi = s["range"]
-        rng = f"[{lo:.3f}, {hi:.3f}]"
-        print(f"{i+1:>7} {rng:>22} {s['n']:>8} {s['mean_abs']:>8.4f} {s['mean_cos']:>9.4f}")
-
-    print(f"{'total':>7} {'':>22} {len(z):>8} {np.abs(z).mean():>8.4f} {-np.cos(np.angle(z)).mean():>9.4f}")
-
-    for name, (r_ref, c_ref) in CSR_REF.items():
-        print(f"{name:>7} {'(reference)':>22} {'':>8} {r_ref:>8.4f} {c_ref:>9.4f}")
-
-
 ########################## COMPLEX SPACING RATIOS ##########################
 
 def complex_spacing_ratios(evals, return_centers=False, return_nn=False, k_local=10):
-    """Compute complex spacing ratios for a list/array of complex eigenvalues
+    """Complex spacing ratios z = (λ_NN - λ) / (λ_NNN - λ)
 
     Args:
-        evals (float np.array): Lindbladian eigenvalues
-        return_centers (bool, optional): also return the eigenvalue each ratio was computed for. Defaults to False
-        return_nn (bool, optional): also return the eigenvalues, the indices of the eigenvalue and of its nearest
-            neighbour and the normalized NN distance s = NN distance / local mean spacing. Defaults to False
-        k_local (int, optional): the local mean spacing is estimated from the distance to the k_local-th neighbour
-            (only with return_nn). Defaults to 10
+        evals (complex np.ndarray): eigenvalues
+        return_centers (bool, optional): also return the eigenvalue of each ratio. Defaults to False
+        return_nn (bool, optional): also return the eigenvalues, the index pairs (eigenvalue, NN) and
+            s = NN distance / local mean spacing. Defaults to False
+        k_local (int, optional): neighbour that sets the local mean spacing (return_nn only). Defaults to 10
 
     Returns:
-        float np.array: complex spacing ratios
-        (float np.array, complex np.array): ratios and their eigenvalues (if return_centers)
-        (float np.array, complex np.array, int np.array (n, 2), float np.array): ratios, their eigenvalues,
-            [index of the eigenvalue, index of its NN] in evals and s (if return_nn)
+        complex np.ndarray: ratios
+        (complex np.ndarray, complex np.ndarray): ratios and their eigenvalues (return_centers)
+        (complex np.ndarray, complex np.ndarray, int np.ndarray (n, 2), float np.ndarray): ratios, eigenvalues,
+            index pairs and s (return_nn)
     """
 
     evals = np.asarray(evals)
@@ -377,15 +234,13 @@ def complex_spacing_ratios(evals, return_centers=False, return_nn=False, k_local
 
     r1 = evals[indices[:, 1]] - evals
     r2 = evals[indices[:, 2]] - evals
-    r1 = clean_num_error(r1)
 
     z = r1 / r2
     valid_mask = np.isfinite(z)
     z = z[valid_mask]
 
     if return_nn:
-        # 2D Poisson process of density rho: pi rho d_k^2 ~ k and the mean NN spacing is 1 / (2 sqrt(rho)),
-        # so the spacing comes without unfolding (the density of the spectrum varies a lot)
+        # local mean NN spacing 1 / (2 sqrt(ρ)), ρ = k_local / (π d_k^2) from the k_local-th neighbour
         s = dists[:, 1] / (dists[:, k_local] * np.sqrt(np.pi) / (2 * np.sqrt(k_local)))
         nn = np.column_stack([np.arange(len(evals)), indices[:, 1]])
         return z, evals[valid_mask], nn[valid_mask], s[valid_mask]
@@ -418,51 +273,27 @@ def level_spacings(evals, unfolding=False, degree=5):
 
 def normalized_nn_spacings(evals, n_smooth=3.0, edge=2.0, real_strip=2.0, normalize=True,
                            return_centers=False, full_output=False):
-    """Nearest-neighbour spacings of complex eigenvalues, unfolded by the local smooth density
+    """Nearest-neighbour spacings of complex eigenvalues, unfolded by the local density (<s> = 1)
 
-    A complex spectrum cannot be unfolded by a map λ -> N(λ) as a real one. Instead the distance d of every
-    eigenvalue to its nearest neighbour is measured in units of the local mean level distance,
-    s = d sqrt(ρ(λ)), and s is divided by its mean, so that <s> = 1.
-
-    The smooth density ρ is a gaussian kernel estimate whose width follows the density itself,
-
-        ρ(λ_i) = sum_{j != i} exp(-|λ_i - λ_j|^2 / 2σ_i^2) / (2π σ_i^2),    σ_i = n_smooth / sqrt(ρ(λ_i)),
-
-    i.e. the density is smoothed over n_smooth local mean level distances everywhere (a fixed width would smooth
-    over hundreds of levels in the dense parts of the spectrum and over none in the sparse ones). The eigenvalue
-    itself is left out and its nearest neighbour is one of ~2π n_smooth^2 levels under the kernel, so the estimate
-    hardly depends on the distance it normalizes.
-
-    The NN distances are taken in the full spectrum. Only afterwards are eigenvalues left out of the statistics:
-     - closer than edge kernel widths σ to the edge of the spectrum, where the kernel reaches outside and
-       the density is underestimated. The edge are the eigenvalues with an empty sector wider than 90° among
-       their nearest neighbours (the outermost layer, also around holes and isolated eigenvalues); a density
-       gradient does not open such a sector, so the dense and the sparse parts of the bulk are treated alike
-     - in a spectrum symmetric under complex conjugation, the eigenvalues closer than real_strip local mean
-       level distances to the real axis (the real ones follow their own statistics, and the nearest neighbour
-       of those next to the axis is their own mirror image), and the whole lower half-plane, which only
-       repeats the spacings of the upper one
+    s = d sqrt(ρ), d the NN distance, ρ a Gaussian kernel density over n_smooth mean level distances.
+    Eigenvalues at the spectrum edge (and, for a conjugation-symmetric spectrum, near the real axis and in
+    the lower half-plane) are left out of the statistics.
 
     Args:
-        evals (complex np.ndarray): eigenvalues of one symmetry block
-        n_smooth (float, optional): width σ of the kernel in units of the local mean level distance ρ^(-1/2),
-            at least 1.5 (the edge is found among the neighbours under the kernel). Defaults to 3.0
-        edge (float, optional): margin left out at the edge of the spectrum in units of σ. Defaults to 2.0
-        real_strip (float, optional): half-width of the strip around the real axis left out of a conjugation
-            symmetric spectrum, in units of the local mean level distance. Defaults to 2.0
-        normalize (bool, optional): divide s by its mean over the eigenvalues that are kept. False returns
-            d sqrt(ρ), whose mean is 1/2 for Poisson and 0.6448 for GinUE (to pool blocks before normalizing,
-            or to compare parts of one spectrum). Defaults to True
+        evals (complex np.ndarray): eigenvalues of one block
+        n_smooth (float, optional): kernel width in mean level distances, >= 1.5. Defaults to 3.0
+        edge (float, optional): margin left out at the edge, in kernel widths. Defaults to 2.0
+        real_strip (float, optional): half-width of the strip left out around the real axis, in mean level
+            distances. Defaults to 2.0
+        normalize (bool, optional): divide s by its mean (False: d sqrt(ρ), e.g. to pool blocks first). Defaults to True
         return_centers (bool, optional): also return the eigenvalue of each spacing. Defaults to False
-        full_output (bool, optional): return the spacings of all eigenvalues together with the density and
-            the reason why an eigenvalue was left out of the statistics. Defaults to False
+        full_output (bool, optional): return all eigenvalues with density and flag (below). Defaults to False
 
     Returns:
-        float np.ndarray: unfolded spacings of the eigenvalues kept in the statistics
-        (float np.ndarray, complex np.ndarray): spacings and their eigenvalues (if return_centers)
-        (float np.ndarray, complex np.ndarray, float np.ndarray, int np.ndarray): spacings of all eigenvalues,
-            the eigenvalues, the smooth density at each of them and a flag: 0 = kept in the statistics,
-            1 = left out at the edge, 2 = left out by the conjugation symmetry (if full_output)
+        float np.ndarray: spacings of the kept eigenvalues
+        (float np.ndarray, complex np.ndarray): spacings and their eigenvalues (return_centers)
+        (float np.ndarray, complex np.ndarray, float np.ndarray, int np.ndarray): s, eigenvalues, ρ and flag of all
+            eigenvalues: 0 kept, 1 edge, 2 conjugation symmetry (full_output)
     """
 
     evals = np.asarray(evals, dtype=np.complex128)
@@ -474,15 +305,13 @@ def normalized_nn_spacings(evals, n_smooth=3.0, edge=2.0, real_strip=2.0, normal
     dists, idx = tree.query(pts, k=k + 1)
     d2, r2 = dists[:, 1:]**2, dists[:, -1]**2
 
-    # first guess from the distance to the k-th neighbour, then the width is made consistent with the density
-    # it gives; the kernel is cut at the k-th neighbour, the missing tail is exact for a locally uniform density
+    # first guess from the k-th neighbour, then self-consistent; (1 - exp(...)) corrects the kernel cut at the k-th
     rho = k / (np.pi * r2)
     for _ in range(3):
         var = n_smooth**2 / rho
         rho = np.exp(-d2 / (2 * var[:, None])).sum(axis=1) / (2 * np.pi * var * (1 - np.exp(-r2 / (2 * var))))
 
-    # widest sector without any of the 64 nearest neighbours, including the one across the cut of the angle at ±π;
-    # uncorrelated bulk eigenvalues have one wider than 90° with a probability 64 * 0.75^63 ~ 1e-6
+    # edge: an empty sector wider than 90° among the 64 nearest neighbours (also the one across ±π)
     ang = np.sort(np.angle(evals[idx[:, 1:65]] - evals[:, None]), axis=1)
     on_edge = np.maximum(np.diff(ang, axis=1).max(axis=1), 2 * np.pi - (ang[:, -1] - ang[:, 0])) > np.pi / 2
 
@@ -490,7 +319,7 @@ def normalized_nn_spacings(evals, n_smooth=3.0, edge=2.0, real_strip=2.0, normal
     if on_edge.any():
         flag[cKDTree(pts[on_edge]).query(pts)[0] <= edge * n_smooth / np.sqrt(rho)] = 1
 
-    # every eigenvalue has its complex conjugate in the spectrum
+    # conjugation-symmetric spectrum: the strip around the real axis and the lower half-plane are left out
     if tree.query(np.column_stack((evals.real, -evals.imag)))[0].max() < 1e-6 * np.abs(evals).max():
         flag[evals.imag <= real_strip / np.sqrt(rho)] = 2
 
@@ -563,7 +392,7 @@ def remove_near_duplicates(evals, eps=1e-8):
     
     to_remove = set()
     for i, j in pairs:
-        # remove one of each nearly identical pair (e.g., keep lower index)
+        # of each pair the one with the larger |λ| goes
         to_remove.add(j if np.abs(evals[j]) >= np.abs(evals[i]) else i)
     
     mask = np.ones(len(evals), dtype=bool)
@@ -582,17 +411,14 @@ def wigner(s):
     return np.pi/2 * s * np.exp(-np.pi/4 * s**2)
 
 def p_ginUE(s, K=50, J=50, unit_mean=True):
-    """NN spacing distribution of the Ginibre unitary ensemble
+    """NN spacing distribution of GinUE, p(s) = prod_k(Γ(1+k, s^2) / k!) sum_j(2 s^(2j+1) e^(-s^2) / Γ(1+j, s^2))
 
-        p(s) = product_k(Γ(1+k, s^2) / k!) sum_j(2 s^(2j+1) e^(-s^2) / Γ(1+j, s^2)),
-
-    for eigenvalues of density 1/π, where the mean spacing is sbar = 1.1429. With unit_mean the distribution
-    of the spacing with unit mean is returned, P(s) = sbar p(sbar s), the one to compare unfolded spacings with.
+    p is for density 1/π (mean spacing 1.1429); unit_mean gives P(s) = sbar p(sbar s) with <s> = 1.
 
     Args:
         s (float or np.ndarray): spacings
-        K (int, optional): # of factors of the (infinite) product, enough for s^2 << K. Defaults to 50.
-        J (int, optional): # of terms of the (infinite) sum, enough for s^2 << J. Defaults to 50.
+        K (int, optional): # of factors of the product, enough for s^2 << K. Defaults to 50.
+        J (int, optional): # of terms of the sum, enough for s^2 << J. Defaults to 50.
         unit_mean (bool, optional): rescale to unit mean spacing. Defaults to True.
 
     Returns:
@@ -612,8 +438,7 @@ def p_ginUE(s, K=50, J=50, unit_mean=True):
     n = np.arange(1, max(K, J) + 1)
     q = special.gammaincc(1 + n, s2) # Γ(1+n, s^2) / n!
 
-    # the terms of the sum through their logarithm, s^(2j+1) / j! alone overflows;
-    # far in the tail the product underflows to 0 and the terms to 0 / 0, the density there is 0
+    # the terms through their logarithm (s^(2j+1) / j! overflows); 0 / 0 far in the tail becomes 0 (nan_to_num)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         terms = np.exp((2 * n[:J] + 1) * np.log(s[..., None]) - s2 - special.gammaln(1 + n[:J]) - np.log(q[..., :J]))
         p = np.prod(q[..., :K], axis=-1) * 2 * terms.sum(axis=-1)

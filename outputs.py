@@ -1,46 +1,6 @@
 import numpy as np
-import pandas as pd
 import os
 import ast
-from models import *
-from basis_models import *
-
-
-def export_matrix(matrix, filename="matrix_output"):
-    """Exports matrix to a .txt file
-
-    Args:
-        matrix (2darray): matrix to export
-    """
-
-    path = f"data/{filename}.txt"
-    with open(path, "w") as f:
-
-        for row in matrix:
-
-            formatted_row = " ".join(f"{val.real:.1f}{val.imag:+.1f}j" for val in row)
-            f.write(formatted_row + "\n")
-
-    print(f"Matrix saved to {path}")
-
-def csv_results(csv_path, L, N, J, U, gamma, dissipation, M, evals, z):
-    """Append sector statistics to a CSV file, creating it if it doesn't exist."""
-
-    row = {
-        "L": L,
-        "N": N,
-        "J": J,
-        "U": U,
-        "gamma": gamma,
-        "dissipation": dissipation,
-        "M": M,
-        "#evals": len(evals),
-        "r_mean": round(np.abs(z).mean(), 4)
-    }
-
-    df = pd.DataFrame([row])
-    write_header = not os.path.exists(csv_path)
-    df.to_csv(csv_path, mode="a", header=write_header, index=False)
 
 
 ###################################### EIGENVALUE STORAGE ######################################
@@ -48,10 +8,7 @@ def csv_results(csv_path, L, N, J, U, gamma, dissipation, M, evals, z):
 def save_block_evals(path, block_evals, params):
     """Stores the eigenvalues of all blocks with their sector labels to one .npz file
 
-    The eigenvalues of all blocks are concatenated, block_sizes and sectors keep which block
-    every eigenvalue belongs to (the statistics is computed per block).
-    The file is written under a temporary name and renamed afterwards, so an interrupted
-    run never leaves a half-written .npz file that would look finished.
+    Written to a temporary file and renamed, so an interrupted run leaves no half-written file.
 
     Args:
         path (str): .npz file

@@ -1,8 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from qm_statistics import *
-from datetime import datetime
-from scipy.stats import gaussian_kde
 from scipy import ndimage
 from matplotlib.widgets import Slider
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
@@ -38,23 +36,20 @@ LATEX_RC = {"text.usetex": True, "font.family": "serif", "font.size": 10,
             "text.latex.preamble": r"\usepackage{lmodern}\usepackage[T1]{fontenc}"}
 
 
-def plot_complex_ratios(z, show=True, path=None, real=False, map="color", title=None, colors="default"):
-    """Plots complex spacing ratio statistics in the complex plane and both the absolute value |z| and arg(z) dependent histograms
+def plot_complex_ratios(z, show=True, real=False, map="color", title=None, colors="default"):
+    """Complex spacing ratios in the complex plane with the |z| and arg(z) histograms
 
     Args:
         z (complex float array): complex spacing ratios
         title (str, optional): figure title. Defaults to None (no title)
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex:
-            blue-red density map, blue |z| histogram, red arg(z) histogram). Defaults to "default".
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default".
     """
 
     if colors == "default":
         cmap, c_abs, c_arg = "coolwarm", "C1", "C2"
-    elif colors == "mycolor":
+    else:
         cmap = MYCMAP
         c_abs, c_arg = MYCOLORS["blue"], MYCOLORS["red"]
-    else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
 
     if not real:
 
@@ -100,144 +95,6 @@ def plot_complex_ratios(z, show=True, path=None, real=False, map="color", title=
     if show:
         plt.show()
 
-    elif not show:
-
-        filename=path[0]
-        if len(path) > 0:
-            subfolder = path[1] + "/"
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        if filename != None:
-            
-            plt.savefig(f"figs/{subfolder}{filename}_{timestamp}.png")
-        else:
-            plt.savefig(f"figs/{subfolder}{timestamp}.png")
-
-
-def plot_complex_ratios_slices(z, slices, show=True, bins=40, map="scatter", show_total=True):
-    """Plots complex spacing ratios of each eigenvalue slice in its own row.
-    The complex plane plot and the |z| and arg(z) histograms. The histograms of the total are drawn in gray for comparison
-
-    Args:
-        z (complex float array): all complex spacing ratios
-        slices (list): slice dicts
-        bins (int, optional): # of histogram bins. Defaults to 40.
-        map (str, optional): "scatter" or "color" (KDE density) for the complex plane plot. Defaults to "scatter".
-        show_total (bool, optional): add a last row with all ratios together. Defaults to True.
-    """
-
-    rows = [(f"slice {i+1}: [{s['range'][0]:.2f}, {s['range'][1]:.2f}]", s["z"]) for i, s in enumerate(slices)]
-    if show_total:
-        rows.append(("total", z))
-
-    fig, ax = plt.subplots(len(rows), 3, figsize=(12, 3*len(rows)), sharex="col", sharey="col", squeeze=False)
-
-    grid_lim = 1.2
-
-    for a, (label, z_i) in zip(ax, rows):
-
-        if map == "scatter":
-            a[0].scatter(z_i.real, z_i.imag, s=1, alpha=0.5)
-
-        elif map == "color" and len(z_i) > 2:
-            xi, yi, zi = kde_grid(z_i, grid_lim)
-            a[0].pcolormesh(xi, yi, zi, cmap='coolwarm', shading='gouraud')
-
-        a[0].add_artist(plt.Circle((0, 0), 1, color='gray', fill=False, linestyle='--'))
-        a[0].set_xlim(-grid_lim, grid_lim)
-        a[0].set_ylim(-grid_lim, grid_lim)
-        a[0].set_aspect('equal')
-        a[0].set_ylabel(label)
-
-        if len(z_i):
-            a[0].set_title(f"n = {len(z_i)}, <r> = {np.abs(z_i).mean():.3f}, "
-                           f"-<cos θ> = {-np.cos(np.angle(z_i)).mean():.3f}", fontsize=9)
-
-        if show_total and z_i is not z:
-            a[1].hist(np.abs(z), bins=bins, range=(0, 1), density=True, histtype="step", color="gray", label="total", zorder=3)
-            a[2].hist(np.angle(z), bins=bins, range=(-np.pi, np.pi), density=True, histtype="step", color="gray", label="total", zorder=3)
-
-        a[1].hist(np.abs(z_i), bins=bins, range=(0, 1), density=True, color='C1', alpha=0.7)
-        a[2].hist(np.angle(z_i), bins=bins, range=(-np.pi, np.pi), density=True, color='C2', alpha=0.7)
-        a[1].set_ylabel("P(|z|)")
-        a[2].set_ylabel("P(arg z)")
-
-    ax[0, 1].set_title("Histogram of |z|")
-    ax[0, 2].set_title("Histogram of arg(z)")
-    if show_total and len(rows) > 1:
-        ax[0, 2].legend(fontsize=7)
-
-    ax[-1, 0].set_xlabel("Re z")
-    ax[-1, 1].set_xlabel("|z|")
-    ax[-1, 2].set_xlabel("arg(z)")
-
-    plt.tight_layout()
-
-    if show:
-        plt.show()
-
-    return fig
-
-
-def plot_csr_window(window, show=True, others=None, normalize=False, title=None):
-    """Plots <r> and -<cos θ> of the sliding window statistics against the window center,
-    with horizontal reference lines for GinUE (chaos) and Poisson (regular)
-
-    Args:
-        window (dict): window dict from window_csr / csr_from_evals(..., width=...)
-        others (list, optional): (window dict, label) of further curves drawn into the same axes,
-            the curve of window is then labelled "data". Defaults to None
-        normalize (bool, optional): window center divided by the largest eigenvalue size of each spectrum,
-            for spectra of different scales. Defaults to False
-        title (str, optional): line above the default title. Defaults to None
-
-    For slice_by="rank" a second x axis on top shows the |λ| of window (the data) belonging to each rank.
-    """
-
-    xlabel = {"abs": "|λ|", "real": "|Re λ|", "rank": "rank of |λ|"}[window["slice_by"]]
-    fig, ax = plt.subplots(2, 1, figsize=(7, 5), sharex=True)
-
-    curves = [(window, "data" if others else None)] + list(others or [])
-
-    for a, key, ylabel, ref_idx, c in [(ax[0], "mean_abs", "<r>", 0, "C0"), (ax[1], "mean_cos", "-<cos θ>", 1, "C1")]:
-
-        for i, (w, label) in enumerate(curves):
-            x = w["center"] / w["key_max"] if normalize else w["center"]
-            # a single curve keeps its color per panel, several curves get one color each
-            a.plot(x, w[key], ".-", color=c if len(curves) == 1 else f"C{i}", label=label)
-
-        for (name, ref), ls in zip(CSR_REF.items(), ["--", ":"]):
-            a.axhline(ref[ref_idx], color="gray", ls=ls, lw=1, label=name)
-
-        a.set_ylabel(ylabel)
-        a.legend(fontsize=8)
-
-    ax[0].set_title(("" if title is None else title + "\n") +
-                    f"Sliding window statistics (width {window['width']:g}, step {window['step']:g})",
-                    fontsize=None if title is None else 9)
-    ax[1].set_xlabel(f"window center {xlabel} / max {xlabel}" if normalize else f"window center {xlabel}")
-
-    if window["slice_by"] == "rank":
-        # rank -> |λ| of the data (the rank order is the |λ| order), the curves of the other spectra are read off at the same rank
-        a_sorted = np.abs(window["evals"])
-        q = np.linspace(0, 1, len(a_sorted))
-        top = ax[0].secondary_xaxis("top", functions=(lambda r: np.interp(r, q, a_sorted),
-                                                      lambda v: np.interp(v, a_sorted, q)))
-        top.set_xlabel("|λ| of data" if others else "|λ|", fontsize=8)
-
-        # ticks at evenly spaced ranks, ticks evenly spaced in |λ| would pile up in the sparse tail
-        ticks = np.interp(np.linspace(0, 1, 6), q, a_sorted)
-        ticks[ticks < 1e-9 * a_sorted[-1]] = 0 # steady state, |λ| ~ 1e-13 from rounding
-        top.set_xticks(ticks)
-        top.set_xticklabels([f"{t:.3g}" for t in ticks], fontsize=8)
-
-    plt.tight_layout()
-
-    if show:
-        plt.show()
-
-    return fig
-
 
 def _ratio_colors(colors):
     """Colors of the ratio figures (slider and slices): the series (data, GinUE, Poisson, ...), the marked eigenvalues,
@@ -245,24 +102,17 @@ def _ratio_colors(colors):
 
     if colors == "default":
         return [f"C{i}" for i in range(10)], "red", plt.cm.coolwarm, ["darkorange", "gold"]
-    elif colors == "mycolor":
-        return [MYCOLORS["blue"], MYCOLORS["purple"], MYCOLORS["yellow"]], MYCOLORS["red"], MYCMAP, [MYCOLORS["yellow"]]
     else:
-        raise ValueError(f"colors must be 'default' or 'mycolor', got {colors!r}")
+        return [MYCOLORS["blue"], MYCOLORS["purple"], MYCOLORS["yellow"]], MYCOLORS["red"], MYCMAP, [MYCOLORS["yellow"]]
 
 
-# Density map of the complex ratios, relative to Poisson (flat 1/π on the unit disk), the same color scale at every
-# window and nearly as in complex_ratios_ideal of thesis-figs.py: linear from 0 (blue) to 1 = Poisson (the middle of the
-# base colormap, white), and linear again from there to _DENSITY_MAX (red), the whole frame is colored, zero density
-# outside the disk is blue; above that red -> orange -> yellow in log scale (up to 4 x _DENSITY_MAX), for the peaks the
-# ideal spectra do not have. (complex_ratios_ideal has one linear scale, which puts white at _DENSITY_MAX / 2 = 0.875)
-_DENSITY_MAX = 1.75 # density relative to Poisson of the full color of the base colormap: the maximum of the density of the
-                    # ratios of ideal GinUE spectra (1.745), the vmax of complex_ratios_ideal
+# Density map of the complex ratios relative to Poisson (1/π on the unit disk), one color scale everywhere: linear from
+# 0 (blue) to 1 (white) to _DENSITY_MAX (red), above that in log scale on to yellow (up to 4 x _DENSITY_MAX)
+_DENSITY_MAX = 1.75 # the maximum density of ideal GinUE ratios (1.745), as the vmax of complex_ratios_ideal
 
 
 def _density_coord(x):
-    """Color coordinate of _density_image for the density x relative to Poisson: 0 - 1 linearly to 0 - 1 (blue to the middle
-    of the base colormap), 1 - _DENSITY_MAX linearly to 1 - 2 (to red), above it in log scale to 3 at 4 x _DENSITY_MAX"""
+    """Color coordinate of a density x relative to Poisson: 0 - 1 -> 0 - 1, 1 - _DENSITY_MAX -> 1 - 2, log above (3 at 4 x)"""
 
     x = np.asarray(x, dtype=float)
 
@@ -272,9 +122,6 @@ def _density_coord(x):
 
 def _density_image(ax, base, tail, lim=1.2, n_grid=300):
     """Image of the density map of the complex ratios in ax, without data (set them with set_data(_density_color(z)))
-
-    imshow with bilinear interpolation looks like pcolormesh(shading="gouraud") in plot_complex_ratios but draws
-    several times faster
 
     Args:
         base (colormap): colormap of 0 - _DENSITY_MAX x Poisson
@@ -289,7 +136,7 @@ def _density_image(ax, base, tail, lim=1.2, n_grid=300):
 
     return ax.imshow(np.zeros((n_grid, n_grid)), origin="lower", cmap=cmap, interpolation="bilinear",
                      extent=(-lim - half, lim + half, -lim - half, lim + half), vmin=0, vmax=3,
-                     rasterized=True) # in a pdf the image is resampled (bilinear) at the dpi of savefig, not stored as 300 x 300 pixels
+                     rasterized=True) # resampled at the dpi of savefig in a pdf
 
 
 def _density_color(z, lim=1.2, n_grid=300):
@@ -301,8 +148,7 @@ def _density_color(z, lim=1.2, n_grid=300):
 
 
 def _density_colorbar(fig, image, **kwargs):
-    """Colorbar of _density_image, ticks at 0, 0.5, 1, 1.5, 2, 4 and 7 (= 4 x _DENSITY_MAX) x Poisson; kwargs go to
-    fig.colorbar (ax or cax, orientation, ...)"""
+    """Colorbar of _density_image (ticks 0, 0.5, 1, 2, 4 x Poisson); kwargs go to fig.colorbar (ax or cax, orientation, ...)"""
 
     values = [0, 0.5, 1, 2, 4]
     cbar = fig.colorbar(image, ticks=_density_coord(values), extend="max", **kwargs)
@@ -327,36 +173,24 @@ def _window_range(w, scale, pos):
 
 
 def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color", hist_lim=(3.5, 0.35), show=True, colors="default"):
-    """Interactive sliding window statistics: the window curves on top, below them for the window at the slider
-    position the complex spacing ratios in the complex plane, the |z| and arg(z) histograms and the eigenvalues
-    of the window highlighted in the spectrum
+    """Interactive sliding window: the window curves on top; below, for the window at the slider, the ratios,
+    the |z| and arg(z) histograms and the window in the spectrum (needs an interactive backend)
 
-    With window["mark"] (csr_from_evals(..., mark=...)) the eigenvalues with |z| < mark are drawn in red, a third
-    curve on top shows their fraction per window and the circle |z| = mark is drawn in the complex plane.
-
-    The slider only works in an interactive backend (script run from a terminal), not in saved figures.
+    With window["mark"] the eigenvalues with |z| < mark are drawn in red, with their fraction per window on top.
 
     Args:
-        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...), None = only the
-            curves of <r> and -<cos θ> of the spectra of others on the x axis of the first of them (colors those of
-            the others, GinUE, Poisson), no fraction of |z| < mark, no slider and no panels below
-        others (list, optional): (window dict, label) of further spectra (e.g. GinUE, Poisson), their curves and
-            histograms at the same position are drawn for comparison. The position is the same rank for
-            slice_by="rank", otherwise it is scaled by the largest eigenvalue size of each spectrum. Defaults to None
+        window (dict): window dict of the data (window_csr), None = only the curves of others
+        others (list, optional): (window dict, label) of further spectra, drawn at the same position (the same rank,
+            or scaled by the largest size). Defaults to None
         title (str, optional): figure title. Defaults to None
         bins (int, optional): # of histogram bins. Defaults to 40
-        map (str, optional): "color" (KDE density relative to Poisson, the same color scale at every slider position)
-            or "scatter" for the complex plane plot. Defaults to "color"
-        hist_lim (tuple, optional): fixed upper y limits of the P(|z|) and P(arg z) histograms at every slider
-            position, a bar above is cut off and its height shown in the title. Defaults to (3.5, 0.35)
-            (a bit above GinUE, whose maxima are ~2.7 and ~0.25)
+        map (str, optional): "color" (density relative to Poisson) or "scatter". Defaults to "color"
+        hist_lim (tuple, optional): fixed upper y limits of the |z| and arg(z) histograms. Defaults to (3.5, 0.35)
         show (bool, optional): Defaults to True
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex:
-            data blue, GinUE purple, Poisson yellow, marked eigenvalues red, the density map from blue through
-            light gray to red and on to yellow). Defaults to "default"
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default"
 
     Returns:
-        matplotlib.figure.Figure: the slider is kept as fig.slider, it stops responding once it is garbage collected
+        matplotlib.figure.Figure: keeps the slider as fig.slider (it stops working once garbage collected)
     """
 
     series, c_mark, base, tail = _ratio_colors(colors)
@@ -506,7 +340,7 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     # space for the title on top and the slider at the bottom
     plt.tight_layout(rect=(0, 0.05, 1, 0.94))
 
-    # starts at the first window center (the smallest size, or + width/2 with include_start), snaps to the window grid
+    # starts at the first window center (the smallest size), snaps to the window grid
     slider = Slider(fig.add_axes([0.1, 0.015, 0.8, 0.025]), "window center", window["center"][0], window["key"][-1],
                     valinit=np.median(window["key"]), valstep=window["step"])
     slider.on_changed(update)
@@ -519,12 +353,9 @@ def plot_csr_window_slider(window, others=None, title=None, bins=40, map="color"
     return fig
 
 
-def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35), title=None, labels=None,
-               share=(None, None), xaxis=True, map="color", ideal=None):
-    """One row of the static ratio figures (plot_csr_window_slices, plot_csr_total): the density map (or the points) of
-    the complex ratios in the complex plane, the P(|z|) and the P(arg z) histogram
-
-    The data are filled in the histograms, the other spectra are outlines over them, the ideal distributions lines.
+def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35), title=None, share=(None, None),
+               xaxis=True, map="color", ideal=None):
+    """One row of the static ratio figures: the map of the ratios and the P(|z|) and P(arg z) histograms
 
     Args:
         fig (matplotlib.figure.Figure): figure to draw into
@@ -533,23 +364,16 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
         series (list): colors of the spectra in sel
         base, tail: colors of the density map, see _ratio_colors
         bins (int, optional): # of histogram bins. Defaults to 40
-        hist_lim (tuple, optional): upper y limits of the P(|z|) and P(arg z) histograms, the height of a bar cut
-            off by it is written above the panel. Defaults to (3.5, 0.35)
+        hist_lim (tuple, optional): upper y limits of the histograms (a cut bar gets its height written above).
+            Defaults to (3.5, 0.35)
         title (str, optional): title of the map. Defaults to None
-        labels (list, optional): labels of the histograms of sel, for a legend. Defaults to None
-        share (tuple, optional): the P(|z|) and P(arg z) axes of another row, whose x and y axes the histograms share.
-            Defaults to (None, None)
-        xaxis (bool, optional): label the x axes, otherwise they have no tick labels either (rows above the last one).
-            Defaults to True
-        map (str, optional): "color" (density map relative to Poisson, see _density_color) or "scatter" (the ratios of
-            the data as points, no color scale). Defaults to "color"
-        ideal (list, optional): lines drawn over the histograms, one tuple (label, linestyle, r, P(r), theta, P(theta))
-            for each: the label is for the legend of the P(|z|) panel, the others are the arrays of the lines.
-            Defaults to None
+        share (tuple, optional): (P(|z|), P(arg z)) axes of another row to share. Defaults to (None, None)
+        xaxis (bool, optional): label the x axes (else no tick labels). Defaults to True
+        map (str, optional): "color" (density relative to Poisson) or "scatter". Defaults to "color"
+        ideal (list, optional): lines (label, linestyle, r, P(r), theta, P(theta)) over the histograms. Defaults to None
 
     Returns:
-        (Axes, Axes, Axes, AxesImage): the map, P(|z|), P(arg z) and the image of the map (for the colorbar), None
-            for "scatter"
+        (Axes, Axes, Axes, AxesImage): the map, P(|z|), P(arg z) and the image of the map (None for "scatter")
     """
 
     lim = 1.2 # extent of the map, as in kde_grid
@@ -560,25 +384,20 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
     if map == "color":
         im = _density_image(a, base, tail, lim)
         im.set_data(_density_color(sel[0], lim))
-    elif map == "scatter":
+    else:
         im = None # no color scale, no colorbar
-        # alpha 0.5 as in the slider, but many points would merge into a solid disk: the opacity falls as 1 / # of points, so
-        # that the darkness is the density relative to the mean (as in the color map) whatever the number of points
+        # alpha falls as 1 / # of points, so the darkness shows the density whatever the number of points
         a.plot(sel[0].real, sel[0].imag, ".", ms=1, alpha=min(0.5, 4000 / max(len(sel[0]), 1)), color=series[0],
                rasterized=True) # a pdf would otherwise hold every point as an object
-    else:
-        raise ValueError(f"map must be 'color' or 'scatter', got {map!r}")
     if map == "scatter":
-        # the unit circle over the points; the density map fades out at the edge of the disk by itself (as in complex_ratios_ideal)
+        # the unit circle (the density map shows the edge by itself)
         a.add_artist(plt.Circle((0, 0), 1, color="gray", fill=False, linestyle="--", zorder=3))
     a.set_xlim(-lim, lim)
     a.set_ylim(-lim, lim)
     a.set_aspect("equal")
     a.set_xticks([-1, 0, 1])
     a.set_yticks([-1, 0, 1])
-    # matplotlib puts the label clear of the widest tick label, "-1", but the label is centred at the tick 0 (the ticks
-    # -1 and 1 are far above and below it), so it can move in by the difference of the widths: as close to the map as
-    # P(|z|) is to its histogram, where all the tick labels are one digit wide
+    # the label is centred at the tick 0, so it can move in past the widest tick label "-1"
     a.set_ylabel(r"$\mathrm{Im}\,z$", labelpad=-3.7)
     if title is not None:
         a.set_title(title, fontsize=8)
@@ -598,8 +417,7 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
         for j, z_i in enumerate(sel):
             if len(z_i):
                 p = np.histogram(f(z_i), bins=edges, density=True)[0]
-                ax_h.stairs(p, edges, color=series[j], label=None if labels is None else labels[j],
-                            **(dict(fill=True, alpha=0.6) if j == 0 else dict(lw=1.2)))
+                ax_h.stairs(p, edges, color=series[j], **(dict(fill=True, alpha=0.6) if j == 0 else dict(lw=1.2)))
                 if p.max() > highest[0]:
                     highest = (p.max(), (edges[p.argmax()] + edges[p.argmax() + 1]) / 2)
 
@@ -626,46 +444,30 @@ def _ratio_row(fig, specs, sel, series, base, tail, bins=40, hist_lim=(3.5, 0.35
 
 def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color",
                            ideal=None, latex=False, path=None, show=True, legend_loc="lower left"):
-    """Static version of plot_csr_window_slider for the thesis: the window curves on top with a vertical line at every
-    chosen position, below them in one row per position the complex spacing ratios of that window in the complex plane,
-    the |z| and arg(z) histograms, and at the bottom right (as wide as the right curve, next to the colorbar of the maps)
-    the spectrum of the data with the eigenvalues of every slice highlighted
+    """Static version of plot_csr_window_slider for the thesis: the window curves with a line at every position,
+    one row per position (ratios, |z| and arg(z) histograms) and the spectrum with the slices highlighted
 
-    The rows are lettered (a), (b), ... as the lines and the slices in the spectrum. In the spectrum the slices are in
-    the color of the data, the points as large as those of the rest of the spectrum (gray), and unlike the slider the
-    eigenvalues with |z| < window["mark"] are not marked. The maps share one color scale (as in the slider, one colorbar
-    below them; the points of map="scatter" have none) and the histograms share the axes, so that the slices can be
-    compared directly. The panels have the same size for any number of slices, the figure grows by one row per slice.
-    A table of the slices is printed.
+    The maps share one color scale and the histograms their axes. A table of the slices is printed.
 
     Args:
-        window (dict): window dict of the data from window_csr / csr_from_evals(..., width=...), None = only the
-            window curves of the spectra of others, no slices and no spectrum (as in plot_csr_window_slider)
-        positions (list): window centers of the slices, in the units of window["center"] (|λ|, |Re λ| or the rank,
-            by slice_by), not used without window. Every position is moved to the nearest window center, so the
-            slice is a window of the slider; positions outside the spectrum and windows with fewer than min_count
-            ratios (np.nan statistics) are skipped with a warning
-        others (list, optional): (window dict, label) of further spectra (e.g. GinUE, Poisson), their curves and
-            histograms are drawn for comparison as in the slider. Defaults to None
+        window (dict): window dict of the data (window_csr), None = only the curves of others
+        positions (list): window centers of the slices in the units of window["center"], moved to the nearest
+            center; positions outside the spectrum or with fewer than min_count ratios are skipped with a warning
+        others (list, optional): (window dict, label) of further spectra, as in the slider. Defaults to None
         bins (int, optional): # of histogram bins. Defaults to 40
-        hist_lim (tuple, optional): upper y limits of the P(|z|) and P(arg z) histograms, the height of a bar cut
-            off by it is written above the panel. Defaults to (3.5, 0.35) (a bit above GinUE, whose maxima are
-            ~2.7 and ~0.25)
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex,
-            see plot_csr_window_slider). Defaults to "default"
-        map (str, optional): "color" (density map relative to Poisson, see plot_csr_window_slider) or "scatter" (the
-            ratios of the window as points, no smoothing and no colorbar). Defaults to "color"
-        ideal (list, optional): black lines over the histograms, as in plot_csr_total (one tuple (label, linestyle, r,
-            P(r), theta, P(theta)) for each), here without a legend. Defaults to None
-        latex (bool, optional): all labels in the LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
-        path (str, optional): the figure is saved there, in the format of its extension (300 dpi for the raster
-            parts). Defaults to None
+        hist_lim (tuple, optional): upper y limits of the histograms (a cut bar gets its height written above).
+            Defaults to (3.5, 0.35)
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default"
+        map (str, optional): "color" (density relative to Poisson) or "scatter". Defaults to "color"
+        ideal (list, optional): black lines over the histograms, as in plot_csr_total (no legend). Defaults to None
+        latex (bool, optional): LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
+        path (str, optional): file to save to, format by its extension. Defaults to None
         show (bool, optional): Defaults to True
-        legend_loc (str, optional): position of the legend in the <r> panel (matplotlib loc, e.g. "lower left" or
-            "lower right"); without window it is always "best". Defaults to "lower left"
+        legend_loc (str, optional): matplotlib loc of the legend in the <r> panel ("best" without window).
+            Defaults to "lower left"
 
     Returns:
-        matplotlib.figure.Figure: closed if it was only saved (path given and show False)
+        matplotlib.figure.Figure: closed if it was only saved
     """
 
     series, _, base, tail = _ratio_colors(colors)
@@ -692,9 +494,6 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
         else:
             idx.append(i)
 
-    if not idx and not top_only:
-        raise ValueError("no slice position inside the spectrum with enough ratios")
-
     n_row = len(idx)
     letters = [chr(ord("a") + k) for k in range(n_row)]
 
@@ -704,10 +503,8 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
 
     with plt.rc_context(LATEX_RC if latex else {}):
 
-        # below the rows of the slices the colorbar of the maps on the left and the spectrum under the histograms, from the
-        # row of the colorbar down by h_sp rows of the slices more. The panels are as large whatever the # of slices (as
-        # with two): the curves top_h high, the rows row_h (inches, the maps are square), so the figure grows by one row
-        # per slice; h_top and h_bottom (the two parts with their labels) are only guesses, corrected after drawing
+        # panels of the same size for any # of slices (top_h, row_h in inches), the figure grows by a row per slice;
+        # below the rows the colorbar and the spectrum (h_sp rows); h_top, h_bottom are guesses, corrected after drawing
         top_h, row_h, h_sp = 1.48, 1.11, 0.7
         h_top, h_bottom = 2.3, 0 if top_only else 1.8 * (n_row + h_sp)
         fig = plt.figure(figsize=(7, h_top + h_bottom), constrained_layout=True)
@@ -743,8 +540,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             a.set_ylabel(ylabel)
 
         if not top_only:
-            # the spectrum as wide as a curve, under the right one: the layout gives it the cell under both histograms (its
-            # height and the room for its labels), at drawing it is narrowed to the x extent of the right curve
+            # the spectrum under the right curve, as wide as it (narrowed at drawing)
             ax_sp.set_axes_locator(lambda ax, renderer: Bbox.from_extents(
                 ax_top[1].get_position(original=True).x0, ax.get_position(original=True).y0,
                 ax_top[1].get_position(original=True).x1, ax.get_position(original=True).y1))
@@ -782,9 +578,7 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
             _density_colorbar(fig, image, cax=fig.add_subplot(bottom[n_row, 0]), orientation="horizontal")
 
         if not top_only:
-            # the layout keeps margins of fixed size for the labels and shares the rest out by the height ratios: drawn,
-            # each part gets what its panels lack (the bottom one for all its rows, the colorbar and the spectrum grow
-            # with them); the two parts move each other slightly, the second pass corrects that
+            # drawn twice: each part grows by what its panels lack of top_h / row_h
             for _ in range(2):
                 fig.draw_without_rendering()
                 inch = fig.get_figheight()
@@ -806,30 +600,24 @@ def plot_csr_window_slices(window, positions, others=None, bins=40, hist_lim=(3.
 
 def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="default", map="color", ideal=None, latex=False,
                    path=None, show=True):
-    """Complex spacing ratios of the whole spectrum, without the sliding window, for the thesis: the density map (or the
-    points) in the complex plane and the |z| and arg(z) histograms, in the style of one row of plot_csr_window_slices
+    """Complex spacing ratios of the whole spectrum for the thesis, as one row of plot_csr_window_slices
 
     Args:
-        z (complex np.ndarray): complex spacing ratios of the data (csr_from_evals)
-        others (list, optional): (ratios, label) of further spectra (e.g. GinUE, Poisson), drawn as outlines over the
-            histograms of the data, with a legend. Defaults to None
+        z (complex np.ndarray): complex spacing ratios of the data
+        others (list, optional): (ratios, label) of further spectra, outlines over the histograms. Defaults to None
         bins (int, optional): # of histogram bins. Defaults to 40
-        hist_lim (tuple, optional): upper y limits of the P(|z|) and P(arg z) histograms, the height of a bar cut
-            off by it is written above the panel. Defaults to (3.5, 0.35) (a bit above GinUE, whose maxima are
-            ~2.7 and ~0.25)
-        colors (str, optional): "default" (matplotlib colours) or "mycolor" (the colours defined in thesis.tex,
-            see plot_csr_window_slider). Defaults to "default"
-        map (str, optional): "color" (density map relative to Poisson, see plot_csr_window_slider) or "scatter" (the
-            ratios as points, no smoothing and no colorbar). Defaults to "color"
-        ideal (list, optional): black lines over the histograms, one tuple (label, linestyle, r, P(r), theta, P(theta))
-            for each, e.g. the ideal (large N) GinUE and Poisson distributions; they are in the legend. Defaults to None
-        latex (bool, optional): all labels in the LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
-        path (str, optional): the figure is saved there, in the format of its extension (300 dpi for the raster
-            parts). Defaults to None
+        hist_lim (tuple, optional): upper y limits of the histograms (a cut bar gets its height written above).
+            Defaults to (3.5, 0.35)
+        colors (str, optional): "default" or "mycolor" (as in thesis.tex). Defaults to "default"
+        map (str, optional): "color" (density relative to Poisson) or "scatter". Defaults to "color"
+        ideal (list, optional): black lines (label, linestyle, r, P(r), theta, P(theta)) over the histograms, in the
+            legend. Defaults to None
+        latex (bool, optional): LaTeX font of the thesis (LATEX_RC, needs LaTeX). Defaults to False
+        path (str, optional): file to save to, format by its extension. Defaults to None
         show (bool, optional): Defaults to True
 
     Returns:
-        matplotlib.figure.Figure: closed if it was only saved (path given and show False)
+        matplotlib.figure.Figure: closed if it was only saved
     """
 
     series, _, base, tail = _ratio_colors(colors)
@@ -838,13 +626,9 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
 
     with plt.rc_context(LATEX_RC if latex else {}):
 
-        # the layout is set in inches instead of constrained_layout: the map is square (equal aspect), so in a taller cell
-        # it would float in the middle, below the tops of the histograms, and its colorbar would be far from it
-        # the figure width and the whitespace between the plots are fixed, the widths of the histograms and the height of
-        # the figure follow from them
-        width, side, gap, gap_cbar = 8.6, 1.8, 0.25, 0.1 # figure width, side of the map = height of all three panels, whitespace between
-                                        # the plots: from the frame of a panel to the label of the y axis of the next one,
-                                        # and from the label of the x axis of the map to its colorbar
+        # layout in inches, not constrained_layout (the square map would float in a taller cell): the figure width and
+        # the whitespace are fixed, the histogram widths and the figure height follow
+        width, side, gap, gap_cbar = 8.6, 1.8, 0.25, 0.1 # figure width, side of the map, whitespace between panels and to the colorbar
         cbar_h = 0.1 # height of the colorbar
         edge, top = 0.1, 0.15 # whitespace around the figure, above the panels
 
@@ -865,8 +649,7 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
         def extent(artist):
             return artist.get_window_extent(renderer)
 
-        # the labels of the y axes take different room (the tick labels are of different widths), so the room is measured
-        # and the panels are placed so that the whitespace between them is the same
+        # the y labels take different room, measured so that the whitespace between the panels is the same
         room = [(extent(a).x0 - extent(a.yaxis.label).x0) / fig.dpi for a in (a_map, a_abs, a_arg)] # label -> frame, inches
         w_hist = (width - 2 * edge - sum(room) - side - 2 * gap) / 2
 
@@ -901,34 +684,33 @@ def plot_csr_total(z, others=None, bins=40, hist_lim=(3.5, 0.35), colors="defaul
     return fig
 
 
-def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, label="data", title=None, show=True):
-    """Plots the distribution of unfolded nearest neighbour spacings of complex eigenvalues: the histogram P(s)
-    with the reference distributions, and the cumulative distribution N(s) in log-log scale, where the level
-    repulsion is the slope at small s (Poisson ~ s^2, GinUE ~ s^4) and pseudodegeneracies are an excess above
-    the references
+def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, label="data", title=None, show=True,
+                     cumulative=True, positions=None, colors="mycolor", latex=False, path=None):
+    """Unfolded NN spacings: the histogram P(s) with the references and the cumulative N(s) in log-log scale
 
-    Interactive sliding window version (as plot_csr_window_slider for the ratios): with a window dict in place of
-    the spacings, i.e. window_csr of the spacings d sqrt(ρ) (normalized_nn_spacings(..., normalize=False)) and their
-    eigenvalues, the two panels show the spacings of the window at the slider position, normalized to unit mean
-    within the window. Above them are <s²> of the window and its mean NN distance in units of the local mean level
-    distance (both tell Poisson from GinUE) against the window center, next to them the eigenvalues of the window
-    highlighted in the spectrum. The slider only works in an interactive backend, not in saved figures.
+    With a window dict (window_csr of d sqrt(ρ)) it is interactive: the spacings of the window at the slider, with unit
+    mean in the window, <s²> and <d sqrt(ρ)> against the window center and the window in the spectrum.
+    cumulative=False draws only the histogram, as the ratio figures (with positions one panel per window, a table is printed).
 
     Args:
-        s_norm (float array or dict): unfolded spacings with unit mean (see normalized_nn_spacings), or a window dict
-            for the interactive version
-        funcs (list, optional): (function, label) of the reference distributions P(s). Defaults to None (GinUE and 2D Poisson)
+        s_norm (float array or dict): unfolded spacings with unit mean, or a window dict
+        funcs (list, optional): (function, label) of the reference P(s). Defaults to None (GinUE and 2D Poisson)
         bins (int, optional): # of histogram bins. Defaults to 50.
         range (tuple, optional): histogram range. Defaults to (0, 3).
-        others (list, optional): (spacings, label) of further spectra drawn as outlines (e.g. simulated GinUE and
-            Poisson spectra through the same unfolding), window dicts if s_norm is one: their window is at the same
-            rank for slice_by="rank", otherwise at the position scaled by the largest eigenvalue size. Defaults to None
-        label (str, optional): legend label of s_norm, used only with others. Defaults to "data"
+        others (list, optional): (spacings or window dict, label) of further spectra as outlines, not with
+            cumulative=False. Defaults to None
+        label (str, optional): legend label of s_norm, only with others. Defaults to "data"
         title (str, optional): figure title. Defaults to None
         show (bool, optional): Defaults to True
+        cumulative (bool, optional): False = histogram only (a window dict then needs positions). Defaults to True
+        positions (list, optional): with a window dict, the window centers of the histogram-only row.
+            Defaults to None (slider)
+        colors (str, optional): histogram only: "mycolor" or "default", see _ratio_colors. Defaults to "mycolor"
+        latex (bool, optional): histogram only: LaTeX font of the thesis (needs LaTeX). Defaults to False
+        path (str, optional): histogram only: file to save to, format by its extension. Defaults to None
 
     Returns:
-        matplotlib.figure.Figure: the slider is kept as fig.slider, it stops responding once it is garbage collected
+        matplotlib.figure.Figure: keeps the slider as fig.slider; the histogram-only one is closed if it was only saved
     """
 
     windowed = isinstance(s_norm, dict)
@@ -937,6 +719,60 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
 
     if funcs is None:
         funcs = [(p_ginUE, "GinUE"), (poisson2d, "Poisson")]
+
+    if positions is not None or not (cumulative or windowed):
+
+        # the panels: (spacings with unit mean, title)
+        if positions is None:
+            panels = [(np.asarray(s_norm), None)]
+        else:
+            xlabel = {"abs": r"$|\lambda|$", "real": r"$|\mathrm{Re}\,\lambda|$", "rank": r"rank of $|\lambda|$"}[s_norm["slice_by"]]
+            print(f"\nspacing slices: window width {s_norm['width']:.4g}")
+            print(f"{'':<4} {'window ' + s_norm['slice_by']:>24} {'n':>7} {'<s^2>':>8} {'<d sqrt(rho)>':>14}")
+            panels = []
+            for k, pos in enumerate(positions):
+                letter = chr(ord("a") + k)
+                interval = f"[{pos - s_norm['width'] / 2:.3g}, {pos + s_norm['width'] / 2:.3g}]"
+                lo, hi = _window_range(s_norm, 1, pos)
+                d = s_norm["z"][lo:hi]
+                s = d / d.mean() if hi > lo else d
+                print(f"({letter}) {interval:>24} {len(d):>7} {np.mean(s**2):>8.4f} {np.mean(d):>14.4f}")
+                panels.append((s, f"({letter}) {xlabel} $\\in$ {interval}"))
+
+        series = _ratio_colors(colors)[0]
+        edges = np.linspace(range[0], range[1], bins + 1)
+        x = np.linspace(range[0], range[1], 400)
+
+        with plt.rc_context(LATEX_RC if latex else {}):
+
+            fig, ax = plt.subplots(1, len(panels), figsize=(0.4 + 2.4 * len(panels), 1.9), sharey=True, squeeze=False,
+                                   constrained_layout=True)
+
+            for a, (s, name) in zip(ax[0], panels):
+                # normalized by all spacings, not only by those inside range
+                a.stairs(np.histogram(s, bins=edges)[0] / (max(len(s), 1) * (edges[1] - edges[0])), edges,
+                         color=series[0], fill=True, alpha=0.6)
+                for (f, ref), ls in zip(funcs, ["--", ":", "-."]):
+                    a.plot(x, f(x), color="k", ls=ls, lw=1, alpha=0.6, label=ref)
+                a.set_xlim(range)
+                a.set_xlabel(r"$s$")
+                if name is not None:
+                    a.set_title(name, fontsize=8)
+
+            ax[0, 0].set_ylabel(r"$P(s)$")
+            ax[0, 0].legend(fontsize=6.5, loc="upper right")
+            if title is not None:
+                fig.suptitle(title, fontsize=9)
+
+            if path is not None:
+                fig.savefig(path, dpi=300, bbox_inches="tight")
+
+            if show:
+                plt.show()
+            elif path is not None:
+                plt.close(fig)
+
+        return fig
 
     if windowed:
         fig = plt.figure(figsize=(15, 8))
@@ -979,11 +815,9 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
     if windowed:
         xlabel = {"abs": "|λ|", "real": "|Re λ|", "rank": "rank of |λ|"}[s_norm["slice_by"]]
 
-        # curves over the window position; window_csr gives the mean of d sqrt(ρ), <s²> of the spacing with unit mean
-        # in the window from cumulative sums over the same windows
+        # curves over the window position: the mean of d sqrt(ρ) (window_csr) and <s²> with unit mean in the window
         for i, ((w, name), sc) in enumerate(zip(curves, scale)):
-            lo = np.searchsorted(w["key"], w["center"] - w["width"] / 2, side="left")
-            hi = np.searchsorted(w["key"], w["center"] + w["width"] / 2, side="right")
+            lo, hi = _window_range(w, 1, w["center"])
             cs = np.concatenate([[0.0], np.cumsum(w["z"]**2)])
             with np.errstate(invalid="ignore", divide="ignore"):
                 s2 = (cs[hi] - cs[lo]) / (hi - lo) / w["mean_abs"]**2
@@ -1007,8 +841,7 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
         ax_sp.set_ylabel("Im(λ)")
         ax_sp.set_title("eigenvalues of the window (gray: all with a spacing in the statistics)", fontsize=9)
 
-        # fixed axes at every slider position: a bar above is cut off (its height is shown in the title),
-        # one spacing out of the fullest window at the bottom of the cumulative distribution
+        # fixed axes at every slider position, a cut off bar gets its height in the title
         ax_h.set_ylim(0, 1.25 * top)
         ax_c.set_xlim(1e-3, range[1])
         ax_c.set_ylim(0.5 / max(w["n"].max() for w, _ in curves), 2)
@@ -1017,13 +850,11 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
 
     def update(pos=None):
 
-        # sorted spacings of every curve: all of them, or those of its window around pos with unit mean in the window
-        # (the keys are sorted -> one slice per spectrum)
+        # sorted spacings of every curve: all, or those of its window around pos with unit mean in the window
         samples = []
         for (c, _), sc in zip(curves, scale):
             if windowed:
-                lo = np.searchsorted(c["key"] * sc, pos - sc * c["width"] / 2, side="left")
-                hi = np.searchsorted(c["key"] * sc, pos + sc * c["width"] / 2, side="right")
+                lo, hi = _window_range(c, sc, pos)
                 c = c["z"][lo:hi] / c["z"][lo:hi].mean() if hi > lo else c["z"][:0]
             samples.append(np.sort(np.asarray(c)))
 
@@ -1045,8 +876,7 @@ def plot_NN_spacings(s_norm, funcs=None, bins=50, range=(0, 3), others=None, lab
         ax_h.set_title("unfolded NN spacings of the window" +
                        (f", highest bar {top_bar:.2g} (cut off)" if top_bar > ax_h.get_ylim()[1] else ""), fontsize=9)
 
-        lo = np.searchsorted(s_norm["key"], pos - s_norm["width"] / 2, side="left")
-        hi = np.searchsorted(s_norm["key"], pos + s_norm["width"] / 2, side="right")
+        lo, hi = _window_range(s_norm, 1, pos)
         highlight.set_data(ev.real[lo:hi], ev.imag[lo:hi])
 
         for b in bands:
@@ -1118,7 +948,7 @@ def plot_spectrum(evals):
 def kde_grid(z, grid_lim=1.2, n_grid=300, bw=0.15):
     """Fast (binned) gaussian KDE of complex points on a square grid
 
-    Equivalent to gaussian_kde(..., bw_method=bw) evaluated on the grid, but instead of summing the kernels of all points at every grid point, the points are binned into a 2D histogram on the grid which is then smoothed by a gaussian filter of the same width
+    Same as gaussian_kde(..., bw_method=bw) on the grid, by a gaussian filter of a 2D histogram
 
     Args:
         z (complex np.ndarray): points in the complex plane
