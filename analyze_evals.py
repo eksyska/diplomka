@@ -10,8 +10,8 @@ from config import CONFIGS
 
 
 """
-Complex spacing ratios of the eigenvalues stored by test.py (data/evals/*.npz), pooled and in a sliding window,
-and the NN spacings unfolded by the local density. compare_refs adds simulated GinUE and Poisson spectra.
+Complex spacing ratios of the eigenvalues stored by test.py (data/evals/*.npz), pooled and in a sliding window.
+compare_refs adds simulated GinUE and Poisson spectra.
 Settings: DATA, FIGURES (a switch per figure), PARAMETERS.
 """
 
@@ -60,20 +60,13 @@ show_ratio_slices = False # <r>, -<cos θ> in the sliding window and the ratios 
 show_ratio_slider = False # the same, interactive: the ratios of the window at the slider position
 show_pseudo = False       # pseudodegeneracies (|z| < mark_z): table, marked pairs in the spectrum, map, histograms
 
-slice_positions = [9,15] # window centers of the ratio slices and of the spacing slices, in the units of slice_by
+slice_positions = [9,15] # window centers of the ratio slices, in the units of slice_by
 slice_legend = "lower left" # legend of the <r> panel of the ratio slices: "lower left" or "lower right" (off the curves)
-
-# unfolded NN spacings (with all five off they are not computed and their table is not printed)
-show_spacings = True         # P(s) of the whole spectrum with the GinUE and Poisson curves (needs LaTeX)
-show_spacing_slices = False  # P(s) of the windows of the ratio slices (needs LaTeX)
-show_spacing_slider = False  # the same, interactive: P(s) of the window at the slider position
-show_unfolding = False       # checks of the unfolding: density, map of the mean NN distance, kernel width scan, surrogate (slow)
-show_unfolding_check = False # GinUE and Poisson references through the unfolding, one figure each (only with compare_refs)
 
 
 ################## PARAMETERS ##################
 
-# sliding window (ratios and spacings)
+# sliding window
 width = "auto" # window width, "auto" = smallest with min_count ratios in every window of the bulk
 step = None # step of the window center, None = width/4
 slice_by = "real" # "abs" |λ|, "real" |Re λ| or "rank" of |λ|
@@ -85,15 +78,7 @@ mark_z = 0.1 # ratios with |z| < mark_z are marked, None = no marking (not with 
 mark_s = 0.3 # a marked eigenvalue is a "pair" if its NN is closer than mark_s x the local mean spacing, otherwise a "gap"
 k_local = 10 # the local mean spacing is estimated from the distance to the k_local-th neighbour
 map_z = 0.2 # looser threshold for the map of the excess over Poisson (enough counts per cell)
-map_bins = (25, 25) # (Re, Im) cells of the map (also of the map of the mean NN distance in the unfolding figure)
-
-# NN spacing distribution with unfolding (see normalized_nn_spacings)
-n_smooth = 3 # width of the kernel of the smooth density in units of the local mean level distance
-edge = 2 # eigenvalues closer than edge kernel widths to the edge of the spectrum are left out
-real_strip = 2 # half-width of the strip left out around the real axis (conjugation-symmetric blocks), in mean level distances
-scan_smooth = (2, 3, 4, 5) # kernel widths of the scan in the unfolding figure, None = no scan
-deform_c = 1 # unfolding check (compare_refs): references deformed by w = exp(deform_c z)
-surrogate_jitter = 2 # unfolding check: uncorrelated points with the density of the data (jitter in mean level distances), None = off
+map_bins = (25, 25) # (Re, Im) cells of the map
 
 ############################################################
 
@@ -426,220 +411,6 @@ if show_ratio_slices:
                                os.path.join("figs", fig_dir, f"{stems.get(label, 'refs')}_sliced.{fig_format}"))
 
 
-###################################### NN SPACINGS ######################################
-
-# NN spacings unfolded by the local density (see normalized_nn_spacings)
-if show_spacings or show_spacing_slices or show_unfolding or show_unfolding_check or show_spacing_slider:
-
-    # the scan over the kernel width is only shown in the unfolding figure
-    widths = sorted(set(scan_smooth or ()) | {n_smooth}) if show_unfolding else [n_smooth]
-
-    # reference distributions with unit mean spacing: cumulative distribution on a grid (for the KS distance) and <s^2>
-    grid = np.concatenate([[0], np.geomspace(1e-4, 6, 3000)])
-    dx = np.diff(grid)
-    theory = {}
-    for name, f in [("GinUE", p_ginUE), ("Poisson", poisson2d)]:
-        p = f(grid)
-        theory[name] = (np.concatenate([[0], np.cumsum((p[1:] + p[:-1]) * dx / 2)]),
-                        np.sum((grid[1:]**2 * p[1:] + grid[:-1]**2 * p[:-1]) * dx) / 2)
-
-    # mean of d sqrt(ρ) before the normalization: 1/2 Poisson, sbar / sqrt(π) GinUE
-    p = grid * p_ginUE(grid, unit_mean=False)
-    raw_ref = {"GinUE": np.sum((p[1:] + p[:-1]) * dx) / 2 / np.sqrt(np.pi), "Poisson": 0.5}
-
-    sp_spectra = list(spectra)
-    if compare_refs and (show_unfolding or show_unfolding_check):
-        # the references deformed by a conformal map: the density varies as in the data, the spacings must not change
-        sp_spectra += [(f"{name} deformed", {b: np.exp(deform_c * ev) for b, ev in ref.items()}, True)
-                       for name, ref in [("GinUE", gin_evals), ("Poisson", poi_evals)]]
-
-    spacings = {} # label -> kernel width -> spacings (unit mean over the kept ones), eigenvalues, density, flag, mean of d sqrt(ρ)
-    n_file = {}   # label -> # of all eigenvalues
-    rng = np.random.default_rng(seed + 2)
-
-    # the surrogate of a data file is added to the end of the list once the density of the data is known
-    while sp_spectra:
-
-        label, block_evals, is_ref = sp_spectra.pop(0)
-
-        # of two blocks that are complex conjugates of each other only one is used
-        blocks = []
-        for block, ev in block_evals.items():
-            mirror = cKDTree(np.column_stack([ev.real, -ev.imag]))
-            if is_ref or not any(len(block_evals[b]) == len(ev) and
-                                 mirror.query(np.column_stack([block_evals[b].real, block_evals[b].imag]))[0].max()
-                                 < 1e-6 * np.abs(ev).max() for b in blocks):
-                blocks.append(block)
-
-        n_file[label] = sum(len(ev) for ev in block_evals.values())
-        spacings[label] = {}
-
-        for a in widths:
-            # spacings within every block, pooled before the normalization to unit mean
-            s, lam, rho, flag = [np.concatenate(x) for x in
-                                 zip(*[normalized_nn_spacings(block_evals[b], n_smooth=a, edge=edge, real_strip=real_strip,
-                                                              normalize=False, full_output=True) for b in blocks])]
-            raw = s[flag == 0].mean()
-            spacings[label][a] = {"s": s / raw, "lam": lam, "rho": rho, "flag": flag, "raw": raw}
-
-        if show_unfolding and surrogate_jitter is not None and not is_ref:
-            # surrogate: eigenvalues of the data redrawn and jittered by surrogate_jitter mean level distances (-> Poisson)
-            r = spacings[label][n_smooth]
-            j = rng.integers(len(r["lam"]), size=len(r["lam"]))
-            jitter = surrogate_jitter / np.sqrt(r["rho"][j]) * (rng.normal(size=len(j)) + 1j * rng.normal(size=len(j)))
-            sp_spectra.append((label + " surrogate", {"surrogate": r["lam"][j] + jitter}, True))
-
-    print(f"\n#### NN spacings unfolded by the local density: kernel width {n_smooth:g}, edge margin {edge:g} kernel widths, "
-          f"real axis strip {real_strip:g} (in mean level distances) ####")
-    print("conj = complex conjugate copies (blocks, lower half-plane) and the strip at the real axis, edge = left out "
-          "at the spectrum edge,\n<d sqrt(rho)> = mean NN distance in local mean level distances, KS = largest distance "
-          "of the cumulative distribution from the reference,\nKS noise = 95 % quantile of KS for independent spacings "
-          "from the reference itself (neighbours share spacings, so it is a bit larger),\nsurrogate = uncorrelated "
-          "points with the smooth density of the data, a faithful unfolding gives Poisson for them")
-
-    w = max(len(label) for label in spacings) + 2
-    print(f"\n{'spectrum':<{w}} {'eigvals':>8} {'conj':>7} {'edge':>7} {'used':>7}  {'<d sqrt(rho)>':>14} {'<s^2>':>7} "
-          f"{'KS GinUE':>9} {'KS Poisson':>11} {'KS noise':>9}")
-
-    for label, res in spacings.items():
-        r = res[n_smooth]
-        s = r["s"][r["flag"] == 0]
-        ks = [stats.kstest(s, lambda x, cdf=cdf: np.interp(x, grid, cdf)).statistic for cdf, _ in theory.values()]
-        print(f"{label:<{w}} {n_file[label]:>8} {n_file[label] - (r['flag'] != 2).sum():>7} {(r['flag'] == 1).sum():>7} "
-              f"{len(s):>7}  {r['raw']:>14.4f} {np.mean(s**2):>7.4f} {ks[0]:>9.4f} {ks[1]:>11.4f} {1.36 / np.sqrt(len(s)):>9.4f}")
-
-    for name, (_, s2) in theory.items():
-        print(f"{name + ' (theory)':<{w}} {'':>8} {'':>7} {'':>7} {'':>7}  {raw_ref[name]:>14.4f} {s2:>7.4f}")
-
-    if len(widths) > 1:
-        print(f"\n<s^2> against the kernel width (# of spacings used)\n{'spectrum':<{w}} " + " ".join(f"{a:>15g}" for a in widths))
-        for label, res in spacings.items():
-            print(f"{label:<{w}} " + " ".join(f"{np.mean(res[a]['s'][res[a]['flag'] == 0]**2):>7.4f} ({(res[a]['flag'] == 0).sum():>5})"
-                                              for a in widths))
-        for name, (_, s2) in theory.items():
-            print(f"{name + ' (theory)':<{w}} " + " ".join(f"{s2:>7.4f} {'':>7}" for a in widths))
-
-    kept = {label: res[n_smooth]["s"][res[n_smooth]["flag"] == 0] for label, res in spacings.items()}
-    sp_note = f"density smoothed over {n_smooth:g} mean level distances"
-
-    # sliding window for the slider, with d sqrt(ρ) before the normalization (every window normalizes its own)
-    sp_windows = {}
-    if show_spacing_slider and show_figs:
-        for label, _, is_ref in spectra:
-            r = spacings[label][n_smooth]
-            keep = r["flag"] == 0
-            sp_windows[label] = window_csr(r["s"][keep] * r["raw"], r["lam"][keep], "auto" if is_ref else width,
-                                           step=None if is_ref else step, slice_by=slice_by,
-                                           min_count=min(min_count, keep.sum() // 4))
-
-    if compare_refs and show_unfolding_check:
-
-        # check of the unfolding: the references have to give their own distribution, the deformed ones too
-        for name, f in [("GinUE", p_ginUE), ("Poisson", poisson2d)]:
-
-            fig = plot_NN_spacings(kept[name], funcs=[(f, f"{name} (theory)")], show=show_figs, label="unit disk",
-                                   others=[(kept[f"{name} deformed"], f"deformed by w = exp({deform_c:g} z)")],
-                                   title=f"check of the unfolding: simulated {name} spectra ({sp_note})")
-
-            if not show_figs:
-                fig.savefig(os.path.join("figs", fig_dir, f"refs_spacings_{name}.{fig_format}"), dpi=300)
-                plt.close("all")
-
-    for label, _, is_ref in spectra:
-
-        if is_ref:
-            continue
-
-        if show_spacings:
-            # histogram and reference curves only (without cumulative=False: two panels with the cumulative distribution)
-            plot_NN_spacings(kept[label], cumulative=False, colors=colors, latex=True, show=show_figs,
-                             path=None if show_figs else os.path.join("figs", fig_dir, f"{stems[label]}_spacings.{fig_format}"))
-
-        if show_spacing_slices:
-            # the windows of the ratio slices (same centers, skipped as there, same width): the same eigenvalues
-            w = windows[label]
-            centers = []
-            for p in slice_positions:
-                i = int(np.argmin(np.abs(w["center"] - p)))
-                if abs(w["center"][i] - p) <= w["step"] / 2 * (1 + 1e-9) and not np.isnan(w["mean_abs"][i]) \
-                        and w["center"][i] not in centers:
-                    centers.append(w["center"][i])
-                else:
-                    print(f"Warning: spacing slices: position {p:g} skipped, as in the ratio slices")
-
-            r = spacings[label][n_smooth]
-            keep = r["flag"] == 0
-            if centers:
-                plot_NN_spacings(window_csr(r["s"][keep] * r["raw"], r["lam"][keep], w["width"], slice_by=slice_by),
-                                 positions=centers, colors=colors, latex=True, show=show_figs, path=None if show_figs else
-                                 os.path.join("figs", fig_dir, f"{stems[label]}_spacings_sliced.{fig_format}"))
-
-        if not show_unfolding:
-            continue
-
-        # how far the unfolding can be trusted
-        r = spacings[label][n_smooth]
-        keep = r["flag"] == 0
-        lam = r["lam"]
-        fig, ax = plt.subplots(1, 3, figsize=(17, 5))
-
-        # smooth density at every eigenvalue, those left out at the edge in gray (the conjugate copies are not drawn)
-        a = ax[0]
-        a.plot(lam[r["flag"] == 1].real, lam[r["flag"] == 1].imag, ".", ms=1, color="lightgray")
-        sc = a.scatter(lam[keep].real, lam[keep].imag, c=np.log10(r["rho"][keep]), s=1, cmap="viridis", linewidths=0)
-        fig.colorbar(sc, ax=a).set_label("log10 of the smooth density ρ", fontsize=8)
-        a.set_xlabel("Re(λ)")
-        a.set_ylabel("Im(λ)")
-        a.set_title(f"eigenvalues used: {keep.sum()} of {n_file[label]}\ngray = left out at the edge: {(r['flag'] == 1).sum()}",
-                    fontsize=9)
-
-        # mean of d sqrt(ρ) per cell: one value everywhere for a faithful unfolding
-        a = ax[1]
-        raw = r["s"][keep] * r["raw"]
-        n_cell, re_edges, im_edges = np.histogram2d(lam[keep].real, lam[keep].imag, bins=map_bins)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            mean = np.histogram2d(lam[keep].real, lam[keep].imag, bins=(re_edges, im_edges), weights=raw)[0] / n_cell
-        mean[n_cell < 30] = np.nan # too few spacings for a mean
-        mid = (raw_ref["GinUE"] + raw_ref["Poisson"]) / 2
-        a.set_facecolor("lightgray")
-        mesh = a.pcolormesh(re_edges, im_edges, mean.T, cmap="coolwarm", vmin=mid - 0.17, vmax=mid + 0.17)
-        cbar = fig.colorbar(mesh, ax=a, ticks=[raw_ref["Poisson"], mid, raw_ref["GinUE"]], extend="both")
-        cbar.ax.set_yticklabels([f"{raw_ref['Poisson']:.2f} Poisson", f"{mid:.2f}", f"{raw_ref['GinUE']:.2f} GinUE"], fontsize=7)
-        cbar.set_label("mean of d sqrt(ρ) in the cell", fontsize=8)
-        a.set_xlabel("Re(λ)")
-        a.set_ylabel("Im(λ)")
-        a.set_title(f"mean NN distance in local mean level distances, all: {r['raw']:.3f}\n"
-                    "one color = same statistics everywhere, gray = fewer than 30 spacings", fontsize=9)
-
-        # the result against the kernel width, the references through the same unfolding
-        a = ax[2]
-        scan = [(label, "data", "C0", "o-")]
-        if surrogate_jitter is not None:
-            scan += [(label + " surrogate", "Poisson with the density of the data", "C3", "^:")]
-        if compare_refs:
-            scan += [("GinUE", "GinUE (simulated)", "C1", "o-"), ("GinUE deformed", "GinUE deformed", "C1", "s--"),
-                     ("Poisson", "Poisson (simulated)", "C2", "o-"), ("Poisson deformed", "Poisson deformed", "C2", "s--")]
-        for key, name, c, fmt in scan:
-            a.plot(widths, [np.mean(spacings[key][x]["s"][spacings[key][x]["flag"] == 0]**2) for x in widths], fmt,
-                   color=c, ms=4, lw=1.2, label=name)
-        for (name, (_, s2)), ls in zip(theory.items(), ["--", ":"]):
-            a.axhline(s2, color="k", ls=ls, lw=1, label=f"{name} (theory)")
-        a.axvline(n_smooth, color="gray", lw=0.8)
-        a.set_xlabel("kernel width of the smooth density [mean level distances]")
-        a.set_ylabel("<s²>")
-        a.set_title("dependence on the smoothing (vertical line = the width used)", fontsize=9)
-        a.legend(fontsize=7)
-
-        fig.suptitle(f"{label}\nunfolding of the NN spacings: {sp_note}", fontsize=9)
-        plt.tight_layout()
-
-        if show_figs:
-            plt.show()
-        else:
-            fig.savefig(os.path.join("figs", fig_dir, f"{stems[label]}_spacings_unfolding.{fig_format}"), dpi=300)
-            plt.close("all")
-
-
 ###################################### INTERACTIVE ######################################
 
 if show_figs:
@@ -649,9 +420,3 @@ if show_figs:
         if show_ratio_slider:
             plot_csr_window_slider(windows[label] if label else None, others=ref_windows,
                                    title=label or "GinUE and Poisson (simulated)", colors=colors, map=ratio_map)
-
-        if show_spacing_slider and label is not None:
-            # the same for the unfolded NN spacings, the window dict makes plot_NN_spacings interactive
-            plot_NN_spacings(sp_windows[label], bins=30, title=f"{label}\n{sp_note}",
-                             others=[(sp_windows[name], f"{name} (simulated)") for name in ("GinUE", "Poisson")]
-                             if compare_refs else None)

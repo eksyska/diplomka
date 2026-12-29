@@ -9,7 +9,6 @@ from qm_statistics import complex_spacing_ratios, remove_near_duplicates, p_ginU
 ################## FIGURES ##################
 # every figure has its own switch
 
-show_spacing_distributions = False # P(s) of GOE, GUE, GSE and Poisson
 show_complex_ratios = False        # complex spacing ratios of ideal Poisson and GinUE spectra (needs LaTeX)
 show_complex_ratios_hists = True  # the same in two rows with the |z| and arg(z) histograms (needs LaTeX)
 show_universality_classes = False  # NN spacing histograms of the classes A, AI† and AII† (needs LaTeX)
@@ -18,32 +17,6 @@ show_hermitian_classes = False     # the same for the Hermitian Dyson classes A,
 colors = "mycolor" # "default" or "mycolor" (as in thesis.tex)
 
 ############################################
-
-
-def spacing_distributions_2D():
-
-    s = np.linspace(0, 5, 500)
-
-    P_orth = (np.pi / 2) * s * np.exp(-np.pi * s**2 / 4)
-
-    P_unit = (32 / np.pi**2) * s**2 * np.exp(-4 * s**2 / np.pi)
-
-    P_symp = (2**18 / (3**6 * np.pi**3)) * s**4 * np.exp(-64 * s**2 / (9 * np.pi))
-
-    P_pois = np.exp(-s)
-
-    plt.figure(figsize=(6, 4))
-    plt.plot(s, P_orth, label="GOE", lw=2)
-    plt.plot(s, P_unit, label="GUE", lw=2)
-    plt.plot(s, P_symp, label="GSE", lw=2)
-    plt.plot(s, P_pois, '--', label="Poisson", lw=2, color="black")
-
-    plt.xlabel(r"$s$")
-    plt.ylabel(r"$P(s)$")
-    plt.legend()
-    plt.grid(True, linestyle='--', alpha=0.6)
-    plt.tight_layout()
-    plt.show()
 
 
 def complex_ratios_ideal(size=1000, n_matrices=40, bulk=0.8, seed=1, colors="default", path=None, hists=False):
@@ -250,9 +223,6 @@ def universality_classes_spacings(size=500, n_matrices=40, bulk=0.8, bins=50, se
             fig.savefig(path, dpi=300, bbox_inches="tight")
             plt.close(fig)
 
-
-if show_spacing_distributions:
-    spacing_distributions_2D()
 
 if show_complex_ratios:
     complex_ratios_ideal(colors=colors)

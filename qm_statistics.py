@@ -1,7 +1,6 @@
 import numpy as np
-import matplotlib.pyplot as plt
 from scipy.spatial import cKDTree
-from scipy import stats, special
+from scipy import special
 
 from outputs import *
 
@@ -101,17 +100,9 @@ CSR_REF = {
     "Poisson": (2/3, 0.0),
 }
 
-# reference values (<s^2>, <d sqrt(ρ)>) of the unfolded NN spacings (see normalized_nn_spacings)
-SPACING_REF = {
-    "GinUE":   (1.0875, 0.6448),
-    "Poisson": (4/np.pi, 0.5),
-}
-
 
 def window_csr(z, centers, width, step=None, slice_by="abs", min_count=200, edge_frac=0.05, mark=None):
     """<|r|> and -<cos θ> in a sliding window of eigenvalue sizes, centers from the smallest to the largest size
-
-    z can also be unfolded NN spacings (normalized_nn_spacings(..., normalize=False)): "mean_abs" is then their mean.
 
     Args:
         z (complex np.ndarray): complex spacing ratios
@@ -252,135 +243,6 @@ def complex_spacing_ratios(evals, return_centers=False, return_nn=False, k_local
 
 
 
-########################## SPACING STATISTICS ##########################
-
-def level_spacings(evals, unfolding=False, degree=5):
-
-    evals = np.sort(evals)
-
-    if unfolding:
-        evals = cut_edges(evals, 0.05)
-        evals = polynomial_unfolding(evals, degree)
-
-    # stretch the spectrum to get an exact average level density 1
-    #evals = (evals - evals[0]) / (evals[-1] - evals[0]) * len(evals)
-
-    spacings = np.diff(evals)
-    #spacings = spacings[spacings > 1e-10]
-    #spacings /= np.mean(spacings)  # makes ⟨s⟩ = 1
-
-    return spacings
-
-def normalized_nn_spacings(evals, n_smooth=3.0, edge=2.0, real_strip=2.0, normalize=True,
-                           return_centers=False, full_output=False):
-    """Nearest-neighbour spacings of complex eigenvalues, unfolded by the local density (<s> = 1)
-
-    s = d sqrt(ρ), d the NN distance, ρ a Gaussian kernel density over n_smooth mean level distances.
-    Eigenvalues at the spectrum edge (and, for a conjugation-symmetric spectrum, near the real axis and in
-    the lower half-plane) are left out of the statistics.
-
-    Args:
-        evals (complex np.ndarray): eigenvalues of one block
-        n_smooth (float, optional): kernel width in mean level distances, >= 1.5. Defaults to 3.0
-        edge (float, optional): margin left out at the edge, in kernel widths. Defaults to 2.0
-        real_strip (float, optional): half-width of the strip left out around the real axis, in mean level
-            distances. Defaults to 2.0
-        normalize (bool, optional): divide s by its mean (False: d sqrt(ρ), e.g. to pool blocks first). Defaults to True
-        return_centers (bool, optional): also return the eigenvalue of each spacing. Defaults to False
-        full_output (bool, optional): return all eigenvalues with density and flag (below). Defaults to False
-
-    Returns:
-        float np.ndarray: spacings of the kept eigenvalues
-        (float np.ndarray, complex np.ndarray): spacings and their eigenvalues (return_centers)
-        (float np.ndarray, complex np.ndarray, float np.ndarray, int np.ndarray): s, eigenvalues, ρ and flag of all
-            eigenvalues: 0 kept, 1 edge, 2 conjugation symmetry (full_output)
-    """
-
-    evals = np.asarray(evals, dtype=np.complex128)
-    pts = np.column_stack((evals.real, evals.imag))
-    tree = cKDTree(pts)
-
-    # neighbours within ~3σ: π (3σ)^2 ρ = 9π n_smooth^2 of them; column 0 is the eigenvalue itself
-    k = min(int(np.ceil(9 * np.pi * n_smooth**2)), len(evals) - 1)
-    dists, idx = tree.query(pts, k=k + 1)
-    d2, r2 = dists[:, 1:]**2, dists[:, -1]**2
-
-    # first guess from the k-th neighbour, then self-consistent; (1 - exp(...)) corrects the kernel cut at the k-th
-    rho = k / (np.pi * r2)
-    for _ in range(3):
-        var = n_smooth**2 / rho
-        rho = np.exp(-d2 / (2 * var[:, None])).sum(axis=1) / (2 * np.pi * var * (1 - np.exp(-r2 / (2 * var))))
-
-    # edge: an empty sector wider than 90° among the 64 nearest neighbours (also the one across ±π)
-    ang = np.sort(np.angle(evals[idx[:, 1:65]] - evals[:, None]), axis=1)
-    on_edge = np.maximum(np.diff(ang, axis=1).max(axis=1), 2 * np.pi - (ang[:, -1] - ang[:, 0])) > np.pi / 2
-
-    flag = np.zeros(len(evals), dtype=int)
-    if on_edge.any():
-        flag[cKDTree(pts[on_edge]).query(pts)[0] <= edge * n_smooth / np.sqrt(rho)] = 1
-
-    # conjugation-symmetric spectrum: the strip around the real axis and the lower half-plane are left out
-    if tree.query(np.column_stack((evals.real, -evals.imag)))[0].max() < 1e-6 * np.abs(evals).max():
-        flag[evals.imag <= real_strip / np.sqrt(rho)] = 2
-
-    keep = flag == 0
-    s = dists[:, 1] * np.sqrt(rho)
-
-    if normalize:
-        s = s / s[keep].mean()
-
-    if full_output:
-        return s, evals, rho, flag
-
-    if return_centers:
-        return s[keep], evals[keep]
-
-    return s[keep]
-
-
-def r_statistic(evals):
-    evals = np.sort(evals)
-    s = np.diff(evals)
-    r = np.minimum(s[1:], s[:-1]) / np.maximum(s[1:], s[:-1])
-    return np.mean(r)
-
-
-def polynomial_unfolding(evals, degree, figure=True):
-    """Unfolds the spectrum (smooth density given by a polynomial fit)
-
-    Args:
-        evals (float array): eigenvalues (sorted)
-        degree (int): degree of the polynomial
-
-    Returns:
-        float-array: unfolded spectrum
-    """
-    
-    p = np.polynomial.Polynomial.fit(evals, range(len(evals)), degree)
-
-    if figure:
-        plt.plot(evals, range(len(evals)), label="Data")
-        plt.plot(*p.linspace(), label=f"Polynomial of degree {degree}")
-        plt.title("Polynomial Unfolding")
-        plt.legend()
-        plt.show()
-
-    return p(evals)
-
-def cut_edges(evals, edge_frac):
-    """Removes eigenvalues from the spectrum edge
-
-    Args:
-        evals (float array): eigenvalues
-        edge_frac (float): fraction 0.0-0.5 of eigenvalues to remove from each side of the spectrum
-
-    Returns:
-        float array: cut spectrum
-    """
-
-    num_states = int(np.floor(len(evals)*edge_frac))
-    return evals[num_states : -num_states]
-
 ########################## USEFUL FUNCS ##########################
 
 def remove_near_duplicates(evals, eps=1e-8):
@@ -399,16 +261,6 @@ def remove_near_duplicates(evals, eps=1e-8):
     mask[list(to_remove)] = False
     cleaned = evals[mask]
     return cleaned, len(to_remove)
-
-def poisson(s):
-    return np.exp(-s)
-
-def poisson2d(s):
-    """NN spacing distribution of uncorrelated points in the plane, P(s) = π/2 s exp(-π s^2 / 4) (unit mean spacing)"""
-    return np.pi/2 * s * np.exp(-np.pi/4 * s**2)
-
-def wigner(s):
-    return np.pi/2 * s * np.exp(-np.pi/4 * s**2)
 
 def p_ginUE(s, K=50, J=50, unit_mean=True):
     """NN spacing distribution of GinUE, p(s) = prod_k(Γ(1+k, s^2) / k!) sum_j(2 s^(2j+1) e^(-s^2) / Γ(1+j, s^2))
